@@ -61,10 +61,19 @@ class BillRecalculationService
             throw new \RuntimeException('Pelanggan ini belum memiliki paket aktif sehingga tidak bisa ditagih.');
         }
 
+        // Tagihan aktif = segmen `baru` (setelah reset) atau `normal`.
+        // Tagihan `lama` adalah penutup meter lama; jangan dihitung ulang
+        // sebagai tagihan berjalan.
         $bill = MonthlyBill::where('customer_id', $customer->id)
             ->where('billing_period_year', $year)
             ->where('billing_period_month', $month)
+            ->where('meter_segment', '!=', 'lama')
+            ->orderByRaw("FIELD(meter_segment, 'baru', 'normal')")
             ->first();
+
+        $resetService = app(MeterResetService::class);
+        $reset = $resetService->resetForPeriod($customer->id, $year, $month);
+        $segment = $reset ? 'baru' : 'normal';
 
         $startMeter = $this->resolveStartMeter($customer, $year, $month);
 
@@ -73,11 +82,22 @@ class BillRecalculationService
             ->where('reading_month', $month)
             ->first();
 
+        // Setelah reset, bacaan yang masih sama dengan angka akhir meter lama
+        // berarti meter baru BELUM dicatat. Jangan buat tagihan `baru` dari
+        // angka itu — pemakaiannya akan dihitung dari meter lama dan dobel.
+        $resetStillClosing = $reset && $currentReading
+            && abs((float) $reset->new_meter_start - (float) $reset->old_meter_final) >= 0.0001
+            && abs((float) $currentReading->meter_value - (float) $reset->old_meter_final) < 0.0001;
+
+        if ($resetStillClosing) {
+            throw new \RuntimeException('Angka meter baru untuk periode ini belum dicatat. Catat dulu meter baru sebelum mengubah pemakaian.');
+        }
+
         // Kalau tagihan sudah ada, meter akhir diambil dari pencatatan
         // yang SUDAH diperbarui. Kalau belum, pakai nilai tagihan lama.
         $endMeter = $currentReading
-            ? (int) $currentReading->meter_value
-            : (int) ($bill->meter_reading_end ?? $startMeter);
+            ? (float) $currentReading->meter_value
+            : (float) ($bill->meter_reading_end ?? $startMeter);
 
         $usageM3 = max(0, $endMeter - $startMeter);
         $usageCharge = $this->billingService->calculateUsageCharge($package, $usageM3);
@@ -94,6 +114,8 @@ class BillRecalculationService
         $totalAmount = round($usageCharge + $abodemen + $penalty);
 
         $after = [
+            'meter_reset_id' => $reset?->id,
+            'meter_segment' => $segment,
             'meter_reading_start' => $startMeter,
             'meter_reading_end' => $endMeter,
             'usage_m3' => $usageM3,
@@ -141,9 +163,9 @@ class BillRecalculationService
 
         // Tagihan sudah ada -> hitung ulang.
         $before = [
-            'meter_reading_start' => (int) $bill->meter_reading_start,
-            'meter_reading_end' => (int) $bill->meter_reading_end,
-            'usage_m3' => (int) $bill->usage_m3,
+            'meter_reading_start' => (float) $bill->meter_reading_start,
+            'meter_reading_end' => (float) $bill->meter_reading_end,
+            'usage_m3' => (float) $bill->usage_m3,
             'usage_charge' => (float) $bill->usage_charge,
             'abodemen' => (float) $bill->abodemen,
             'penalty_amount' => (float) $bill->penalty_amount,
@@ -169,21 +191,13 @@ class BillRecalculationService
      * Meter awal periode ini = meter akhir periode sebelumnya, atau meter
      * awal pelanggan kalau belum ada pencatatan sebelumnya.
      *
-     * Aturan ini sama dengan BillingService::generateForCustomer().
+     * Aturan ini sama dengan BillingService::generateForCustomer(). Untuk
+     * periode setelah reset, baseline-nya adalah `new_meter_start`, bukan
+     * meter akhir meter lama.
      */
-    public function resolveStartMeter(Customer $customer, int $year, int $month): int
+    public function resolveStartMeter(Customer $customer, int $year, int $month): float
     {
-        $lastMonth = $month === 1 ? 12 : $month - 1;
-        $lastMonthYear = $month === 1 ? $year - 1 : $year;
-
-        $previousReading = MeterReading::where('customer_id', $customer->id)
-            ->where('reading_year', $lastMonthYear)
-            ->where('reading_month', $lastMonth)
-            ->first();
-
-        return $previousReading
-            ? (int) $previousReading->meter_value
-            : (int) $customer->initial_meter_reading;
+        return app(MeterResetService::class)->startMeterForPeriod($customer, $year, $month);
     }
 
     /**

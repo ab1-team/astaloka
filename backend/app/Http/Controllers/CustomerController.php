@@ -9,7 +9,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
 
 class CustomerController extends Controller
 {
@@ -276,7 +275,10 @@ class CustomerController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            'nik' => ['required', 'string', 'max:20', Rule::unique('installation_tickets', 'nik')],
+            // NIK sengaja TIDAK unique: satu orang bisa punya beberapa
+            // sambungan (rumah + usaha). Yang unik adalah data login (email)
+            // dan kode pelanggan, bukan NIK.
+            'nik' => ['required', 'string', 'max:20'],
             'nama_lengkap' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
             'password' => 'required|min:6',
@@ -285,7 +287,6 @@ class CustomerController extends Controller
             'jenis_kelamin' => 'nullable|in:Laki-laki,Perempuan',
         ], [
             'nik.required' => 'NIK wajib diisi',
-            'nik.unique' => 'NIK sudah digunakan oleh pelanggan lain',
             'nama_lengkap.required' => 'Nama lengkap wajib diisi',
             'email.required' => 'Email wajib diisi',
             'email.email' => 'Format email tidak valid',
@@ -345,15 +346,12 @@ class CustomerController extends Controller
         }
 
         $request->validate([
-            'nik' => [
-                'required', 'string', 'max:20',
-                Rule::unique('installation_tickets', 'nik')->ignore($ticket->id),
-            ],
+            // NIK tidak unique (satu orang boleh punya beberapa sambungan).
+            'nik' => ['required', 'string', 'max:20'],
             'nama_lengkap' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email,'.$ticket->user_id,
             'jenis_kelamin' => 'nullable|in:Laki-laki,Perempuan',
         ], [
-            'nik.unique' => 'NIK sudah digunakan oleh pelanggan lain',
             'jenis_kelamin.in' => 'Jenis kelamin tidak valid',
         ]);
 

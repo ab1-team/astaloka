@@ -112,6 +112,7 @@ const { namaLembaga, alamat, email, telepon, skKemenkumham, logoUrl, initials } 
 const {
   filter,
   refreshData,
+  tableData,
   groupedData,
   resolveTeknisiLabel,
   teknisiOptions,
@@ -201,10 +202,30 @@ const defaultLembaga = () => ({
   initials: initials.value,
 })
 
+// Pelanggan yang pernah reset meter pada periode ini. Dipakai untuk blok
+// "Catatan: Meter Lama / Meter Baru" di bagian bawah laporan.
+const resetItems = computed(() => (tableData.value || []).filter((r) => r.isReset))
+
+// Nilai urut RT: angka pertama yang ditemukan (mendukung "03", "001", "RT 3").
+// RT kosong / "-" ditaruh paling akhir.
+const rtSortValue = (row) => {
+  const match = String(row?.rt ?? '').match(/\d+/)
+  return match ? parseInt(match[0], 10) : Number.POSITIVE_INFINITY
+}
+
+// Urutkan berdasarkan RT terkecil saja (urutan lain dibiarkan seperti aslinya).
+const sortByRt = (rows) =>
+  [...rows].sort((a, b) => {
+    const ra = rtSortValue(a)
+    const rb = rtSortValue(b)
+    if (ra === rb) return 0
+    return ra - rb
+  })
+
 const buildPages = () => {
   const groups = groupedData.value || {}
   const entries = Object.entries(groups)
-    .map(([dusun, members]) => [dusun, members])
+    .map(([dusun, members]) => [dusun, sortByRt(members)])
     .filter(([, members]) => members.length > 0)
 
   if (entries.length === 0) {
@@ -236,11 +257,25 @@ const buildPages = () => {
 
   const flatChunks = groupedChunks.flatMap((g) => g.chunks)
 
+  // Halaman utama (normal) tetap menampilkan meter lama terakhir untuk
+  // pelanggan yang reset — bukan meter baru. Jadi barisnya tidak lompat
+  // mundur dan terlihat berhenti di meter sebelum reset. Meter baru hanya
+  // tampil di halaman "Catatan : Meter Baru".
+  const toNormalRows = (rows) =>
+    rows.map((row) => {
+      if (!row.isReset) return row
+      return {
+        ...row,
+        meterAwal: row.resetLamaStart != null ? row.resetLamaStart : row.meterAwal,
+        meterAkhir: row.resetLamaEnd != null ? row.resetLamaEnd : row.meterAkhir,
+      }
+    })
+
   pages.value = flatChunks.map((chunk, i) => ({
     payload: {
       config: PAGE_CONFIG,
       dusun: chunk.dusun,
-      items: chunk.items,
+      items: toNormalRows(chunk.items),
       filter: { ...filter.value, cater: caterName.value },
       lembaga: defaultLembaga(),
       startIndex: chunk.startIndex,
@@ -252,6 +287,69 @@ const buildPages = () => {
       total: flatChunks.length,
     },
   }))
+
+  // Hasil reset meter dicetak di HALAMAN TERPISAH (bukan menempel di
+  // halaman terakhir). Halaman meter lama diberi judul sesuai alasan reset
+  // (mis. "Catatan : Meter Rusak"), dan halaman meter baru tetap
+  // "Catatan : Meter Baru".
+  if (resetItems.value.length > 0) {
+    const resetByDusun = {}
+    resetItems.value.forEach((row) => {
+      const dusun = row.dusun || 'Lainnya'
+      if (!resetByDusun[dusun]) resetByDusun[dusun] = []
+      resetByDusun[dusun].push(row)
+    })
+
+    const resetPages = []
+
+    const pushSegPages = (dusun, label, segItems, segmentMeta) => {
+      let cursor = 0
+      let pageNo = 0
+      while (cursor < segItems.length) {
+        const size = pageNo === 0 ? FIRST_PAGE_ROWS : PER_PAGE_ROWS
+        const end = Math.min(cursor + size, segItems.length)
+        resetPages.push({
+          payload: {
+            config: PAGE_CONFIG,
+            dusun,
+            items: segItems.slice(cursor, end),
+            filter: { ...filter.value, cater: caterName.value },
+            lembaga: defaultLembaga(),
+            startIndex: 0,
+            showMeta: true,
+            catatan: label,
+          },
+          meta: { dusun, segment: segmentMeta },
+        })
+        cursor = end
+        pageNo += 1
+      }
+    }
+
+    Object.entries(resetByDusun).forEach(([dusun, rows]) => {
+      const sortedRows = sortByRt(rows)
+      // Satu halaman "Meter Rusak" untuk SEMUA pelanggan reset (apa pun
+      // keterangannya: rusak, hilang, dll), memakai nilai meter lama.
+      const rusakItems = sortedRows.map((row) => ({
+        ...row,
+        meterAwal: row.resetLamaStart,
+        meterAkhir: row.resetLamaEnd,
+        keterangan: '',
+      }))
+      pushSegPages(dusun, 'Meter Rusak', rusakItems, 'rusak')
+
+      // Halaman meter baru untuk semua pelanggan reset.
+      const baruItems = sortedRows.map((row) => ({
+        ...row,
+        meterAwal: row.resetBaruStart,
+        meterAkhir: row.resetBaruEnd,
+        keterangan: '',
+      }))
+      pushSegPages(dusun, 'Meter Baru', baruItems, 'baru')
+    })
+
+    pages.value = [...pages.value, ...resetPages]
+  }
 }
 
 const scrollToPage = (idx) => {

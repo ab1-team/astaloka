@@ -316,6 +316,10 @@ Route::middleware(['auth:sanctum', 'role:admin,teknisi'])->group(function () {
 Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     Route::get('/test-admin', fn () => response()->json(['message' => 'Kamu admin!']));
 
+    // Reset / ganti meteran. Ditutup untuk admin di controller juga, tetapi
+    // middleware ini yang mencegah request teknisi masuk sama sekali.
+    Route::post('meter-readings/reset', [MeterReadingController::class, 'reset']);
+
     /*
      * Hak akses menu per jabatan -- BACA SAJA. Lihat `MenuAccessController`.
      *

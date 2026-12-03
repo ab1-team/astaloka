@@ -230,6 +230,13 @@ const handleSave = async () => {
   }
 
   Object.keys(finalData).forEach((key) => {
+    // Password & tanggal lahir jangan diubah jadi '-'. Password kosong
+    // berarti "jangan ganti password" (backend mempertahankan yang lama),
+    // sedangkan tanggal lahir kosong harus tetap null — bukan tanggal palsu.
+    if (['password', 'tgl_lahir'].includes(key)) {
+      return
+    }
+
     if (!finalData[key] || finalData[key].toString().trim() === '') {
       if (['nik', 'no_telp'].includes(key)) {
         finalData[key] = '0'
@@ -245,8 +252,25 @@ const handleSave = async () => {
 
     uiStore.success('Data pelanggan berhasil diperbarui')
     router.push('/app/data-pelanggan')
-  } catch {
-    // Error handled globally
+  } catch (error) {
+    // Error 422 (mis. jenis kelamin tidak valid) harus terlihat oleh admin.
+    // Dulu blok ini kosong, jadi tombol Simpan seolah tidak bereaksi.
+    const data = error.response?.data
+
+    Swal.fire({
+      title: 'Gagal!',
+      text: data?.message || 'Terjadi kesalahan saat memperbarui data pelanggan',
+      icon: 'error',
+    })
+
+    // Tampilkan error per-kolom kalau ada (Laravel validation errors).
+    if (data?.errors && typeof data.errors === 'object') {
+      const first = Object.values(data.errors).flat()[0]
+
+      if (first) {
+        uiStore.error?.(first)
+      }
+    }
   } finally {
     isLoading.value = false
   }

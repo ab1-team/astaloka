@@ -6,10 +6,12 @@ use App\Http\Controllers\Concerns\AuthorizesMeterReadings;
 use App\Models\BillPayment;
 use App\Models\Customer;
 use App\Models\MeterReading;
+use App\Models\MeterReset;
 use App\Models\MonthlyBill;
 use App\Models\Transaction;
 use App\Services\BillingCycleSettings;
 use App\Services\BillRecalculationService;
+use App\Services\MeterResetService;
 use App\Services\MonthlyBillService;
 use App\Services\TenantCache;
 use Carbon\Carbon;
@@ -253,9 +255,26 @@ class MonthlyBillController extends Controller
 
         // Batch-load bills periode ini + bill_payments + transactions (reverence bill_payment)
         // untuk menentukan status "Dibayar" dari tabel transactions (bukan dari monthly_bills.status).
-        $currentBills = MonthlyBill::whereIn('customer_id', $customers->pluck('id'))
+        //
+        // Kalau ada reset, satu pelanggan bisa punya DUA tagihan pada periode
+        // yang sama (`lama` + `baru`). Halaman "Data Pemakaian Air" tetap
+        // satu baris per pelanggan, jadi pilih tagihan yang sedang berjalan:
+        // `baru` > `normal` > `lama`. Urutan FIELD menaik membuat `baru`
+        // berada paling akhir sehingga `keyBy()` menyimpannya.
+        $periodBills = MonthlyBill::whereIn('customer_id', $customers->pluck('id'))
             ->where('billing_period_month', $month)
             ->where('billing_period_year', $year)
+            ->orderByRaw("FIELD(meter_segment, 'lama', 'normal', 'baru')")
+            ->get();
+
+        $currentBills = $periodBills->keyBy('customer_id');
+        $lamaBills = $periodBills->where('meter_segment', 'lama')->keyBy('customer_id');
+        $baruBills = $periodBills->where('meter_segment', 'baru')->keyBy('customer_id');
+
+        // Data reset periode ini (untuk catatan "Meter Lama / Meter Baru").
+        $periodResets = MeterReset::whereIn('customer_id', $customers->pluck('id'))
+            ->where('period_year', $year)
+            ->where('period_month', $month)
             ->get()
             ->keyBy('customer_id');
 
@@ -312,7 +331,8 @@ class MonthlyBillController extends Controller
         $maxPeriod = $year * 100 + $month;
 
         $latestBillRows = collect(DB::select(
-            'SELECT lbb.customer_id, lbb.meter_reading_end, lbb.billing_period_year, lbb.billing_period_month
+            'SELECT lbb.customer_id, lbb.meter_reading_end, lbb.billing_period_year, lbb.billing_period_month,
+                    lbb.meter_segment, lbb.meter_reset_id
              FROM (
                 SELECT customer_id, MAX(billing_period_year * 100 + billing_period_month) AS maxp
                 FROM monthly_bills
@@ -324,9 +344,18 @@ class MonthlyBillController extends Controller
                ON lbb.customer_id = lbm.customer_id
               AND lbb.billing_period_year = FLOOR(lbm.maxp / 100)
               AND lbb.billing_period_month = lbm.maxp % 100
-              AND lbb.deleted_at IS NULL',
+              AND lbb.deleted_at IS NULL
+             ORDER BY FIELD(lbb.meter_segment, \'lama\', \'normal\', \'baru\')',
             [$maxPeriod]
         ))->keyBy('customer_id');
+
+        // Reset milik tagihan terakhir di atas. Diperlukan untuk menghitung
+        // meter awal periode berikutnya ketika tagihan terakhir adalah
+        // penutup meter lama dan angka meter baru belum pernah dicatat.
+        $resetByBillId = MeterReset::whereIn(
+            'id',
+            $latestBillRows->pluck('meter_reset_id')->filter()->unique()->values()
+        )->get()->keyBy('id');
 
         $latestReadingRows = collect(DB::select(
             'SELECT lrb.customer_id, lrb.meter_value, lrb.reading_year, lrb.reading_month
@@ -351,7 +380,9 @@ class MonthlyBillController extends Controller
             ->get()
             ->keyBy('customer_id');
 
-        $billPayments = BillPayment::whereIn('bill_id', $currentBills->pluck('id'))
+        // Pembayaran dimuat untuk SEMUA tagihan periode ini (termasuk `lama`
+        // dan `baru`) supaya status bayar masing-masing segmen bisa dihitung.
+        $billPayments = BillPayment::whereIn('bill_id', $periodBills->pluck('id'))
             ->get();
 
         // Map: bill_payment.id → bill_id (transactions.reverence_id = bill_payment.id)
@@ -381,10 +412,56 @@ class MonthlyBillController extends Controller
             }
         }
 
-        $items = $customers->map(function ($customer) use ($currentBills, $currentReadings, $latestBillRows, $latestReadingRows, $prevMonthIndex, $prevYearIndex, $paidAmountByBillId, $amountPaidFallbackByBillId) {
+        // Ringkasan satu tagihan (dipakai untuk segmen `lama` & `baru`).
+        // Dikirim terpisah supaya frontend bisa menampilkan/mencetak tagihan
+        // meter lama dan meter baru secara terpisah pada periode yang sama.
+        $summarizeBill = function ($b) use ($paidAmountByBillId, $amountPaidFallbackByBillId) {
+            if (! $b) {
+                return null;
+            }
+
+            $txPaid = (float) ($paidAmountByBillId[$b->id] ?? 0);
+            $bpPaid = (float) ($amountPaidFallbackByBillId[$b->id] ?? 0);
+            $isPaid = strtolower((string) $b->status) === 'paid';
+            $paid = $txPaid > 0 ? $txPaid : ($isPaid && $bpPaid > 0 ? $bpPaid : 0);
+            $total = (float) ($b->total_amount ?? 0);
+            $isNihil = $total <= 0 && $isPaid;
+
+            return [
+                'id' => $b->id,
+                'meter_segment' => $b->meter_segment ?? 'normal',
+                'meter_awal' => $b->meter_reading_start,
+                'meter_akhir' => $b->meter_reading_end,
+                'pemakaian' => $b->usage_m3,
+                'usage_charge' => $b->usage_charge,
+                'tagihan' => $total,
+                'abodemen' => $b->abodemen,
+                'denda' => $b->penalty_amount,
+                'status' => ($paid > 0 || $isNihil) ? 'PAID' : 'UNPAID',
+                'paid_amount' => $paid,
+                'due_date' => $b->due_date,
+            ];
+        };
+
+        $items = $customers->map(function ($customer) use ($currentBills, $currentReadings, $latestBillRows, $latestReadingRows, $resetByBillId, $prevMonthIndex, $prevYearIndex, $paidAmountByBillId, $amountPaidFallbackByBillId, $lamaBills, $baruBills, $periodResets, $summarizeBill) {
             $reading = $currentReadings->get($customer->id);
 
             $bill = $currentBills->get($customer->id);
+
+            // Data reset (kalau ada): nilai meter lama & meter baru periode ini.
+            $reset = $periodResets->get($customer->id);
+            $lamaBill = $lamaBills->get($customer->id);
+            $baruBill = $baruBills->get($customer->id);
+
+            $isReset = (bool) $reset;
+            $resetLamaStart = $lamaBill?->meter_reading_start ?? $reset?->previous_meter_value;
+            $resetLamaEnd = $lamaBill?->meter_reading_end ?? $reset?->old_meter_final;
+            $resetBaruStart = $baruBill?->meter_reading_start ?? $reset?->new_meter_start;
+            $resetBaruEnd = $baruBill?->meter_reading_end;
+            if ($resetBaruEnd === null && $reset && $reading
+                && abs((float) $reading->meter_value - (float) $reset->old_meter_final) >= 0.0001) {
+                $resetBaruEnd = $reading->meter_value;
+            }
 
             // Nominal Dibayar: prioritas dari transactions.saldo; fallback ke bill_payments.amount_paid
             // untuk data legacy yang monthly_bills.status='paid' tapi jurnal transaksi belum ada / 0.
@@ -469,6 +546,29 @@ class MonthlyBillController extends Controller
 
                 if ($billPeriod !== null && ($readingPeriod === null || $billPeriod >= $readingPeriod)) {
                     $meterAwal = $prevBill->meter_reading_end;
+
+                    // Tagihan terakhir bisa berupa `lama` (penutup meter lama)
+                    // pada periode reset. Kalau bacaan periode itu masih angka
+                    // penutup (meter baru belum pernah dicatat), meter awal
+                    // periode berikutnya adalah `new_meter_start` — bukan angka
+                    // akhir meter lama. Tanpa ini form input menampilkan meter
+                    // lama dan admin tidak bisa memasukkan meter baru yang
+                    // lebih kecil (padahal backend menerimanya).
+                    if (($prevBill->meter_segment ?? 'normal') === 'lama'
+                        && ! empty($prevBill->meter_reset_id)) {
+                        $prevReset = $resetByBillId->get($prevBill->meter_reset_id);
+
+                        if ($prevReset) {
+                            $isNewReading = $readingPeriod !== null
+                                && $readingPeriod === $billPeriod
+                                && $prevReading
+                                && abs((float) $prevReading->meter_value - (float) $prevReset->old_meter_final) >= 0.0001;
+
+                            $meterAwal = $isNewReading
+                                ? $prevReading->meter_value
+                                : $prevReset->new_meter_start;
+                        }
+                    }
                 } elseif ($readingPeriod !== null) {
                     $meterAwal = $prevReading->meter_value;
                 } else {
@@ -513,6 +613,18 @@ class MonthlyBillController extends Controller
                 'reading_recorded_at' => $reading?->recorded_at,
                 'technician_id' => $customer->ticket?->user_id,
                 'technician_name' => $customer->ticket?->user?->name,
+                // Segmen tagihan aktif + riwayat reset (meter lama / meter baru).
+                'meter_segment' => $bill?->meter_segment ?? 'normal',
+                'is_reset' => $isReset,
+                'reset_lama_start' => $isReset ? $resetLamaStart : null,
+                'reset_lama_end' => $isReset ? $resetLamaEnd : null,
+                'reset_baru_start' => $isReset ? $resetBaruStart : null,
+                'reset_baru_end' => $isReset ? $resetBaruEnd : null,
+                'reset_reason' => $reset?->reason,
+                // Ringkasan tagihan per segmen (untuk pilihan Meter Lama /
+                // Meter Baru / Meter {reason} di Hasil Input & cetak).
+                'lama_bill' => $summarizeBill($lamaBill),
+                'baru_bill' => $summarizeBill($baruBill),
             ];
         });
 
@@ -1385,9 +1497,14 @@ class MonthlyBillController extends Controller
             ], 422);
         }
 
+        // Tagihan aktif = segmen `baru` (setelah reset) atau `normal`.
+        // Tagihan `lama` adalah penutup meter lama dan tidak boleh diedit
+        // sebagai tagihan berjalan.
         $bill = MonthlyBill::where('customer_id', $customer->id)
             ->where('billing_period_year', $year)
             ->where('billing_period_month', $month)
+            ->where('meter_segment', '!=', 'lama')
+            ->orderByRaw("FIELD(meter_segment, 'baru', 'normal')")
             ->first();
 
         // Least-privilege: teknisi hanya boleh mengedit pelanggan di
@@ -1421,22 +1538,19 @@ class MonthlyBillController extends Controller
         }
 
         // 2. Meter tidak boleh mundur.
-        $previousReading = MeterReading::where('customer_id', $customer->id)
-            ->where(function ($query) use ($year, $month) {
-                $query->where('reading_year', '<', $year)
-                    ->orWhere(function ($q) use ($year, $month) {
-                        $q->where('reading_year', $year)
-                            ->where('reading_month', '<', $month);
-                    });
-            })
-            ->orderByDesc('reading_year')
-            ->orderByDesc('reading_month')
-            ->first();
+        //
+        // Baseline-nya adalah `startMeterForPeriod()`: nilai meter terakhir
+        // sebelum periode ini, atau `new_meter_start` kalau periode ini
+        // (atau periode sebelumnya) baru direset. Untuk pelanggan yang baru
+        // reset, meter baru yang lebih kecil dari angka akhir meter lama
+        // tetap diterima.
+        $startMeter = app(MeterResetService::class)
+            ->startMeterForPeriod($customer, $year, $month);
 
-        if ($previousReading && $meterValue < (int) $previousReading->meter_value) {
+        if ($meterValue < $startMeter) {
             return response()->json([
                 'success' => false,
-                'message' => 'Meter tidak boleh lebih kecil dari bulan sebelumnya ('.$previousReading->meter_value.' mA3).',
+                'message' => 'Meter tidak boleh lebih kecil dari meter awal periode ini ('.rtrim(rtrim(number_format($startMeter, 2, '.', ''), '0'), '.').' m3).',
             ], 400);
         }
 
@@ -1490,6 +1604,8 @@ class MonthlyBillController extends Controller
                 $nextBill = MonthlyBill::where('customer_id', $customer->id)
                     ->where('billing_period_year', $nextYear)
                     ->where('billing_period_month', $nextMonth)
+                    ->where('meter_segment', '!=', 'lama')
+                    ->orderByRaw("FIELD(meter_segment, 'baru', 'normal')")
                     ->first();
 
                 $nextRecalculation = null;
