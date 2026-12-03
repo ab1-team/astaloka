@@ -5,102 +5,149 @@ namespace App\Services;
 use App\Models\Customer;
 use App\Models\MonthlyBill;
 use App\Models\WaterTariffBlock;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class BillingService
 {
     public function generateForCustomer(Customer $customer, int $year, int $month, ?int $dueDay = null): MonthlyBill
     {
-        $currentReading = $customer->meterReadings()
-            ->where('reading_year', $year)
-            ->where('reading_month', $month)
-            ->first();
+        return DB::transaction(function () use ($customer, $year, $month, $dueDay) {
+            // Kunci baris pelanggan selama generate. Dua request bersamaan
+            // untuk pelanggan yang sama akan berjalan berurutan sehingga
+            // cek-lalu-insert di bawah tidak bisa menghasilkan tagihan dobel
+            // per segmen (skema sengaja mengizinkan `lama` + `baru`).
+            Customer::whereKey($customer->id)->lockForUpdate()->first();
 
-        if (! $currentReading) {
-            throw new \RuntimeException('Belum ada pencatatan meter untuk periode ini.');
-        }
+            $currentReading = $customer->meterReadings()
+                ->where('reading_year', $year)
+                ->where('reading_month', $month)
+                ->first();
 
-        $lastMonth = $month === 1 ? 12 : $month - 1;
-        $lastMonthYear = $month === 1 ? $year - 1 : $year;
+            if (! $currentReading) {
+                throw new \RuntimeException('Belum ada pencatatan meter untuk periode ini.');
+            }
 
-        $previousReading = $customer->meterReadings()
-            ->where('reading_year', $lastMonthYear)
-            ->where('reading_month', $lastMonth)
-            ->first();
+            $resetService = app(MeterResetService::class);
 
-        $startMeter = $previousReading
-            ? $previousReading->meter_value
-            : $customer->initial_meter_reading;
+            // Meter awal periode. Kalau periode ini punya reset, baseline-nya
+            // adalah `new_meter_start` (meter baru), bukan meter akhir bulan
+            // lalu. Untuk alur normal, `startMeterForPeriod()` mencari nilai
+            // meter terakhir yang diketahui SEBELUM periode ini — bukan hanya
+            // bulan N-1. Jadi kalau ada bulan yang terlewat, pemakaian tidak
+            // membengkak karena fallback ke `initial_meter_reading`.
+            $startMeter = $resetService->startMeterForPeriod($customer, $year, $month);
 
-        $endMeter = $currentReading->meter_value;
-        $usageM3 = max(0, $endMeter - $startMeter);
+            // Segmen tagihan: `baru` kalau periode ini ada reset, selain itu `normal`.
+            $reset = $resetService->resetForPeriod($customer->id, $year, $month);
+            $segment = $reset ? 'baru' : 'normal';
 
-        $usageCharge = $this->calculateUsageCharge(
-            $customer->ticket->package,
-            $usageM3
-        );
+            // Setelah reset, baris `meter_readings` periode ini masih berisi
+            // ANGKA AKHIR METER LAMA (penutup). Tagihan `baru` belum boleh
+            // dibuat sebelum admin/teknisi mencatat angka meter baru —
+            // kalau dipaksa, pemakaian meter baru akan dihitung dari angka
+            // meter lama dan tagihannya dobel besar.
+            // Kalau `new_meter_start` sama dengan angka akhir meter lama
+            // (mis. dua-duanya 0), bacaan yang sama memang sah sebagai meter
+            // baru dengan pemakaian 0 — bukan penutup lama.
+            $resetStillClosing = $reset
+                && abs((float) $reset->new_meter_start - (float) $reset->old_meter_final) >= 0.0001
+                && abs((float) $currentReading->meter_value - (float) $reset->old_meter_final) < 0.0001;
 
-        $abodemen = round($customer->ticket->package->monthly_abodemen);
-        $penaltyAmount = $this->calculatePenalty($customer, $year, $month);
+            if ($resetStillClosing) {
+                throw new \RuntimeException('Angka meter baru untuk periode ini belum dicatat. Catat dulu meter baru sebelum membuat tagihan.');
+            }
 
-        $totalAmount = round($usageCharge + $abodemen + $penaltyAmount);
+            $endMeter = $currentReading->meter_value;
+            $usageM3 = max(0, $endMeter - $startMeter);
 
-        $dueDate = BillingCycleSettings::dueDate($currentReading->recorded_at, $dueDay);
+            $usageCharge = $this->calculateUsageCharge(
+                $customer->ticket->package,
+                $usageM3
+            );
 
-        if ($dueDate === null) {
-            throw new \RuntimeException('Tanggal Toleransi Menunggak belum diisi di SOP.');
-        }
+            $abodemen = round($customer->ticket->package->monthly_abodemen);
+            $penaltyAmount = $this->calculatePenalty($customer, $year, $month);
 
-        // Tagihan Rp 0 bisa langsung berstatus `paid` — TAPI hanya kalau nolnya
-        // benar-benar bisa dibenarkan, yaitu pelanggan tidak mengonsumsi air.
-        //
-        // Dua penyebab total_amount == 0 sama sekali berbeda sifatnya:
-        //
-        // 1. usage_m3 == 0 → pelanggan memang tidak pakai air, jadi tidak ada
-        //    apa pun untuk dibayar. Nol ini sah. Kalau dibiarkan `unpaid`, dia
-        //    akan memenuhi lonceng navbar sebagai "tagihan belum bayar", ikut
-        //    dihitung menunggak di dashboard, dan menjatuhkan tiket jadi
-        //    `suspended` — semuanya untuk sesuatu yang tidak ada uangnya.
-        //
-        // 2. usage_m3 > 0 tapi total tetap 0 → berarti `calculateUsageCharge`
-        //    mengembalikan 0 padahal air mengalir. Penyebabnya hampir selalu
-        //    paket belum punya blok tarif (`water_tariff_blocks` kosong) atau
-        //    semua `price_per_m3`-nya 0. Paket dan blok tarif memang dibuat
-        //    terpisah lewat endpoint berbeda, jadi kondisi ini bisa tersimpan.
-        //    Auto-paid di sini berarti pelanggan yang benar-benar pakai air
-        //    dapat air gratis, dan paket rusak ikut tersembunyi selamanya.
-        //
-        // Jadi cases (2) sengaja dibiarkan `unpaid`: tagihannya Rp 0 tapi
-        // statusnya menggantung di daftar tagihan supaya terlihat dan bisa
-        // dibetulkan admin, bukan hilang diam-diam.
-        $isNihilLegitimate = $usageM3 <= 0 && $totalAmount <= 0;
+            $totalAmount = round($usageCharge + $abodemen + $penaltyAmount);
 
-        if ($usageM3 > 0 && $totalAmount <= 0) {
-            Log::warning('Tagihan Rp 0 padahal pelanggan memakai layanan — konfigurasi paket kemungkinan bermasalah', [
-                'customer_id' => $customer->id,
-                'package_id' => $customer->ticket->package->id ?? null,
+            $dueDate = BillingCycleSettings::dueDate($currentReading->recorded_at, $dueDay);
+
+            if ($dueDate === null) {
+                throw new \RuntimeException('Tanggal Toleransi Menunggak belum diisi di SOP.');
+            }
+
+            // Tagihan Rp 0 bisa langsung berstatus `paid` — TAPI hanya kalau nolnya
+            // benar-benar bisa dibenarkan, yaitu pelanggan tidak mengonsumsi air.
+            //
+            // Dua penyebab total_amount == 0 sama sekali berbeda sifatnya:
+            //
+            // 1. usage_m3 == 0 → pelanggan memang tidak pakai air, jadi tidak ada
+            //    apa pun untuk dibayar. Nol ini sah. Kalau dibiarkan `unpaid`, dia
+            //    akan memenuhi lonceng navbar sebagai "tagihan belum bayar", ikut
+            //    dihitung menunggak di dashboard, dan menjatuhkan tiket jadi
+            //    `suspended` — semuanya untuk sesuatu yang tidak ada uangnya.
+            //
+            // 2. usage_m3 > 0 tapi total tetap 0 → berarti `calculateUsageCharge`
+            //    mengembalikan 0 padahal air mengalir. Penyebabnya hampir selalu
+            //    paket belum punya blok tarif (`water_tariff_blocks` kosong) atau
+            //    semua `price_per_m3`-nya 0. Paket dan blok tarif memang dibuat
+            //    terpisah lewat endpoint berbeda, jadi kondisi ini bisa tersimpan.
+            //    Auto-paid di sini berarti pelanggan yang benar-benar pakai air
+            //    dapat air gratis, dan paket rusak ikut tersembunyi selamanya.
+            //
+            // Jadi cases (2) sengaja dibiarkan `unpaid`: tagihannya Rp 0 tapi
+            // statusnya menggantung di daftar tagihan supaya terlihat dan bisa
+            // dibetulkan admin, bukan hilang diam-diam.
+            $isNihilLegitimate = $usageM3 <= 0 && $totalAmount <= 0;
+
+            if ($usageM3 > 0 && $totalAmount <= 0) {
+                Log::warning('Tagihan Rp 0 padahal pelanggan memakai layanan — konfigurasi paket kemungkinan bermasalah', [
+                    'customer_id' => $customer->id,
+                    'package_id' => $customer->ticket->package->id ?? null,
+                    'usage_m3' => $usageM3,
+                    'total_amount' => $totalAmount,
+                    'period' => $year.'-'.$month,
+                ]);
+            }
+
+            $status = $isNihilLegitimate ? 'paid' : 'unpaid';
+
+            $payload = [
+                'meter_reset_id' => $reset?->id,
+                'meter_segment' => $segment,
+                'meter_reading_start' => $startMeter,
+                'meter_reading_end' => $endMeter,
                 'usage_m3' => $usageM3,
+                'usage_charge' => $usageCharge,
+                'abodemen' => $abodemen,
+                'penalty_amount' => $penaltyAmount,
                 'total_amount' => $totalAmount,
-                'period' => $year.'-'.$month,
-            ]);
-        }
+                'status' => $status,
+                'due_date' => $dueDate,
+            ];
 
-        $status = $isNihilLegitimate ? 'paid' : 'unpaid';
+            // Idempoten per segmen: periode yang sama boleh punya satu tagihan
+            // `lama` dan satu tagihan `baru`, tetapi tidak boleh dobel per segmen.
+            $existing = MonthlyBill::where('customer_id', $customer->id)
+                ->where('billing_period_year', $year)
+                ->where('billing_period_month', $month)
+                ->where('meter_segment', $segment)
+                ->lockForUpdate()
+                ->first();
 
-        return MonthlyBill::create([
-            'customer_id' => $customer->id,
-            'billing_period_year' => $year,
-            'billing_period_month' => $month,
-            'meter_reading_start' => $startMeter,
-            'meter_reading_end' => $endMeter,
-            'usage_m3' => $usageM3,
-            'usage_charge' => $usageCharge,
-            'abodemen' => $abodemen,
-            'penalty_amount' => $penaltyAmount,
-            'total_amount' => $totalAmount,
-            'status' => $status,
-            'due_date' => $dueDate,
-        ]);
+            if ($existing) {
+                $existing->update($payload);
+
+                return $existing;
+            }
+
+            return MonthlyBill::create(array_merge($payload, [
+                'customer_id' => $customer->id,
+                'billing_period_year' => $year,
+                'billing_period_month' => $month,
+            ]));
+        });
     }
 
     /**

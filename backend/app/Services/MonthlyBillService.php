@@ -5,9 +5,9 @@ namespace App\Services;
 use App\Models\Customer;
 use App\Models\InstallationPackage;
 use App\Models\MeterReading;
+use App\Models\MeterReset;
 use App\Models\MonthlyBill;
 use Carbon\Carbon;
-use Illuminate\Support\Facades\Log;
 
 class MonthlyBillService
 {
@@ -17,9 +17,12 @@ class MonthlyBillService
         $bulan = $now->month;
         $tahun = $now->year;
 
-        // CEGAH GENERATE DOBEL
+        // CEGAH GENERATE DOBEL. Tagihan segmen `lama` (penutup meter lama)
+        // sengaja tidak dihitung: periode yang sudah direset tetap boleh
+        // digenerate tagihan `baru`-nya.
         $exists = MonthlyBill::where('billing_period_month', $bulan)
             ->where('billing_period_year', $tahun)
+            ->where('meter_segment', '!=', 'lama')
             ->exists();
 
         if ($exists) {
@@ -47,99 +50,42 @@ class MonthlyBillService
             ->where('reading_year', $tahun)
             ->get();
 
-        $count = 0;
+        // Reset meter menutup meter lama pada periode ini dan menyisakan
+        // angka penutup di `meter_readings`. Tagihan `baru` baru boleh
+        // dibuat setelah angka meter baru dicatat. Tolak sebelum loop supaya
+        // tidak ada tagihan yang terlanjur dibuat sebagian.
+        $periodResets = MeterReset::where('period_year', $tahun)
+            ->where('period_month', $bulan)
+            ->get()
+            ->keyBy('customer_id');
 
         foreach ($readings as $reading) {
+            $reset = $periodResets->get($reading->customer_id);
 
-            $last = MeterReading::where('customer_id', $reading->customer_id)
-                ->where(function ($q) use ($bulan, $tahun) {
-                    $q->where('reading_year', '<', $tahun)
-                        ->orWhere(function ($q2) use ($bulan, $tahun) {
-                            $q2->where('reading_year', $tahun)
-                                ->where('reading_month', '<', $bulan);
-                        });
-                })
-                ->orderByDesc('reading_year')
-                ->orderByDesc('reading_month')
-                ->first();
-
-            if (! $last) {
-                continue;
+            if ($reset
+                && abs((float) $reset->new_meter_start - (float) $reset->old_meter_final) >= 0.0001
+                && abs((float) $reading->meter_value - (float) $reset->old_meter_final) < 0.0001) {
+                return [
+                    'status' => false,
+                    'message' => 'Masih ada pelanggan yang sudah reset meter tetapi angka meter barunya belum dicatat. Catat dulu meter baru sebelum generate tagihan.',
+                ];
             }
+        }
 
-            $usage = $reading->meter_value - $last->meter_value;
+        $count = 0;
+        $billing = app(BillingService::class);
 
-            if ($usage < 0) {
-                continue;
-            }
-
+        foreach ($readings as $reading) {
             $customer = Customer::with('ticket.package')->find($reading->customer_id);
 
             if (! $customer || ! $customer->ticket || ! $customer->ticket->package) {
                 continue;
             }
 
-            $package = $customer->ticket->package;
-
-            $usage_charge = $this->calculateTariff($usage, $package);
-
-            $abodemen = $package->monthly_abodemen;
-
-            $penalty = $this->calculatePenalty(
-                $reading->customer_id,
-                $bulan,
-                $tahun,
-                $package
-            );
-
-            $total = $usage_charge + $abodemen + $penalty;
-
-            // Tagihan Rp 0 bisa langsung berstatus `paid` — tapi hanya kalau nolnya
-            // benar-benar bisa dibenarkan, yaitu pelanggan tidak mengonsumsi air.
-            //
-            // Kalau `$usage > 0` tapi total tetap 0, itu berarti paketnya belum
-            // punya blok tarif (atau semua price_per_m3-nya 0). Membiarkan tagihan
-            // seperti itu jadi `paid` berarti pelanggan yang benar-benar pakai
-            // air tidak ditagih sama sekali dan paket yang rusak ikut tersembunyi.
-            // Jadi kasus itu sengaja dibiarkan `unpaid` supaya kelihatan di
-            // daftar tagihan dan bisa dibetulkan admin.
-            //
-            // Sama seperti `BillingService::generateForCustomer` yang dipakai saat
-            // input pemakaian satu per satu.
-            $isNihilLegitimate = $usage <= 0 && $total <= 0;
-
-            if ($usage > 0 && $total <= 0) {
-                Log::warning('Tagihan Rp 0 padahal pelanggan memakai layanan — konfigurasi paket kemungkinan bermasalah', [
-                    'customer_id' => $reading->customer_id,
-                    'package_id' => $package->id,
-                    'usage_m3' => $usage,
-                    'total_amount' => $total,
-                    'period' => $tahun.'-'.$bulan,
-                ]);
-            }
-
-            $status = $isNihilLegitimate ? 'paid' : 'unpaid';
-
-            $dueDate = BillingCycleSettings::dueDate($reading->recorded_at);
-
-            if ($dueDate === null) {
-                throw new \RuntimeException('Tanggal Toleransi Menunggak belum diisi di SOP.');
-            }
-
-            MonthlyBill::create([
-                'customer_id' => $reading->customer_id,
-                'billing_period_month' => $bulan,
-                'billing_period_year' => $tahun,
-                'meter_reading_start' => $last->meter_value,
-                'meter_reading_end' => $reading->meter_value,
-                'usage_m3' => $usage,
-                'usage_charge' => $usage_charge,
-                'abodemen' => $abodemen,
-                'penalty_amount' => $penalty,
-                'total_amount' => $total,
-                'status' => $status,
-                'due_date' => $dueDate,
-            ]);
+            // Satu jalur dengan input pemakaian: menghormati reset meter,
+            // menghitung meter awal dari bacaan terakhir yang diketahui, dan
+            // idempoten per segmen (normal/baru).
+            $billing->generateForCustomer($customer, $tahun, $bulan);
 
             $count++;
         }

@@ -67,6 +67,15 @@
             <span class="meta-sep">:</span>
             <span class="meta-value">{{ tanggalCetak }}, Pukul {{ jamCetak }}</span>
           </div>
+          <!--
+            Catatan dipakai untuk halaman hasil reset meter
+            ("Catatan : Meter Rusak" / "Catatan : Meter Baru").
+          -->
+          <div v-if="catatan" class="meta-row">
+            <span class="meta-label">Catatan</span>
+            <span class="meta-sep">:</span>
+            <span class="meta-value">{{ catatan }}</span>
+          </div>
         </div>
         <div class="meta-col meta-col-right">
           <div class="meta-row">
@@ -140,6 +149,7 @@ const filter = computed(() => props.payload?.filter || {})
 const lembaga = computed(() => props.payload?.lembaga || {})
 const startIndex = computed(() => Number(props.payload?.startIndex || 0))
 const showMeta = computed(() => props.payload?.showMeta !== false)
+const catatan = computed(() => props.payload?.catatan || '')
 
 /**
  * Nama lembaga di kop.

@@ -103,6 +103,7 @@ import axios from '@/utils/axios'
 import ReportView from '@/presentations/views/app/admin/tagihan/partials/ReportCetakStruk.vue'
 import { usePemakaianAir } from '@/composables/usePemakaianAir'
 import { usePdfPreview, THUMB_RENDER_BUFFER } from '@/composables/usePdfPreview'
+import { applyUsageSegment } from '@/utils/usageSegment'
 
 const route = useRoute()
 const uiStore = useUiStore()
@@ -168,10 +169,33 @@ const {
 
 const orientationClass = computed(() => PAGE_CONFIG.orientation)
 
+const selectedSegment = (() => {
+  const fromStorage = sessionStorage.getItem('cetak_print_segment_struk')
+  const raw = fromStorage || route.query.segment
+  if (fromStorage) sessionStorage.removeItem('cetak_print_segment_struk')
+  return raw ? String(raw) : ''
+})()
+
 const flatCustomers = computed(() => {
   if (!Array.isArray(tableData.value)) return []
-  return tableData.value
+  return applyUsageSegment(tableData.value, selectedSegment)
 })
+
+// Nilai urut RT: angka pertama yang ditemukan (mendukung "03", "001", "RT 3").
+// RT kosong / "-" ditaruh paling akhir.
+const rtSortValue = (row) => {
+  const match = String(row?.rt ?? '').match(/\d+/)
+  return match ? parseInt(match[0], 10) : Number.POSITIVE_INFINITY
+}
+
+// Urutkan berdasarkan RT terkecil saja (urutan lain dibiarkan seperti aslinya).
+const sortByRt = (rows) =>
+  [...rows].sort((a, b) => {
+    const ra = rtSortValue(a)
+    const rb = rtSortValue(b)
+    if (ra === rb) return 0
+    return ra - rb
+  })
 
 const selectedIdsParam = computed(() => {
   const fromStorage = sessionStorage.getItem('cetak_print_ids_struk')
@@ -188,8 +212,9 @@ const selectedIdsParam = computed(() => {
 const buildPages = () => {
   const all = flatCustomers.value
   const allowed = selectedIdsParam.value
-  const customers =
+  const filtered =
     allowed && allowed.length ? all.filter((c) => allowed.includes(String(c.id))) : all
+  const customers = sortByRt(filtered)
 
   if (customers.length === 0) {
     pages.value = []
