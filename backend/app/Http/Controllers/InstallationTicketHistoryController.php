@@ -348,7 +348,7 @@ class InstallationTicketHistoryController extends Controller
                     'period' => sprintf('%04d-%02d', $latest->billing_period_year, $latest->billing_period_month),
                     'total_amount' => (float) $latest->total_amount,
                     'status' => $latest->status,
-                    'due_date' => $latest->due_date,
+                    'due_date' => $latest->due_date?->toDateString(),
                 ];
             }
         }

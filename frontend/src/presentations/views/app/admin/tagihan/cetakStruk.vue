@@ -102,6 +102,7 @@ import { useUiStore } from '@/stores/uiStore'
 import axios from '@/utils/axios'
 import ReportView from '@/presentations/views/app/admin/tagihan/partials/ReportCetakStruk.vue'
 import { usePemakaianAir } from '@/composables/usePemakaianAir'
+import { ensureIdentitas } from '@/composables/useIdentitasLembaga'
 import { usePdfPreview, THUMB_RENDER_BUFFER } from '@/composables/usePdfPreview'
 import { applyUsageSegment } from '@/utils/usageSegment'
 
@@ -229,12 +230,12 @@ const buildPages = () => {
       rtStr === '-' ||
       rtStr.toLowerCase() === 'null' ||
       rtStr.toLowerCase() === 'undefined'
-    const rtLabel = rtIsMissing ? 'RT. 00' : `RT. ${rtStr}`
-    const alamat = [customer.dusun, rtLabel].filter(Boolean).join(', ') || customer.alamat || '-'
+    const rtLabel = rtIsMissing ? '' : `RT. ${rtStr}`
+    const alamat = customer.alamat || [customer.dusun, rtLabel].filter(Boolean).join(', ') || '-'
     return {
       ...customer,
       alamat,
-      noUrut: customer.id ?? '-',
+      noUrut: customer.customer_code || customer.id || '-',
     }
   }
 
@@ -260,11 +261,35 @@ const buildPages = () => {
   }))
 }
 
-const defaultLembaga = () => ({
+const identitasLembaga = ref({
   nama: '"TIRTO MULO" BUMDes BANGUN KENCANA',
   alamat: 'KALURAHAN MULO KAPANEWON WONOSARI',
   alamat_kab: 'KABUPATEN GUNUNGKIDUL',
+  telepon: '',
+  email: '',
+  logo: null,
+  tempat: '',
 })
+
+/**
+ * Ambil identitas dari settings lokasi, dengan fallback yang sama seperti
+ * struk lama. Halaman cetak tetap bisa dipakai walau admin belum mengisi
+ * Profil Lembaga.
+ */
+const loadIdentitasLembaga = async () => {
+  const data = await ensureIdentitas()
+  identitasLembaga.value = {
+    nama: data.nama_lembaga || data.nama || '"TIRTO MULO" BUMDes BANGUN KENCANA',
+    alamat: data.alamat || 'KALURAHAN MULO KAPANEWON WONOSARI',
+    alamat_kab: 'KABUPATEN GUNUNGKIDUL',
+    telepon: data.telepon || '',
+    email: data.email || '',
+    logo: data.logo || null,
+    tempat: '',
+  }
+}
+
+const defaultLembaga = () => ({ ...identitasLembaga.value })
 
 const scrollToPage = (idx) => {
   const element = document.getElementById(`report-page-${idx}`)
@@ -312,7 +337,7 @@ onMounted(async () => {
 
     document.title = `Cetak Struk`
 
-    await Promise.all([refreshData(), fetchPenandatangan()])
+    await Promise.all([refreshData(), fetchPenandatangan(), loadIdentitasLembaga()])
     buildPages()
 
     if (pages.value.length === 0) {

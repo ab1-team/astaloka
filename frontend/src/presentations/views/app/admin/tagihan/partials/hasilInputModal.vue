@@ -203,7 +203,7 @@
                         {{ item.rt }}
                       </template>
                       <span class="text-slate-300!">·</span>
-                      {{ item.id }}
+                      {{ item.customer_code || item.id }}
                     </p>
 
                     <div class="mt-2! grid! grid-cols-2! gap-2!">
@@ -343,7 +343,9 @@
                     <td class="py-3! px-4! font-medium text-slate-900!">{{ item.nama }}</td>
                     <td class="py-3! px-4! text-slate-600!">{{ item.desa }}</td>
                     <td class="py-3! px-4! text-center! text-slate-600!">{{ item.rt || '-' }}</td>
-                    <td class="py-3! px-4! font-mono! text-slate-500! text-xs!">{{ item.id }}</td>
+                    <td class="py-3! px-4! font-mono! text-slate-500! text-xs!">
+                      {{ item.customer_code || item.id }}
+                    </td>
                     <td class="py-3! px-4! text-center! text-slate-600!">{{ item.meterAwal }}</td>
                     <td class="py-3! px-4! text-center! text-slate-600! font-semibold!">
                       {{ item.meterAkhir }}
@@ -440,6 +442,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import SelectSearch from '@/presentations/components/SelectSearch.vue'
+import { parseLocalDate } from '@/utils/date'
 import { SEGMENT_LAMA, SEGMENT_BARU, SEGMENT_RUSAK, applyUsageSegment } from '@/utils/usageSegment'
 
 const props = defineProps({
@@ -510,26 +513,19 @@ const groupedRows = computed(() => {
   return groups
 })
 
-const bulanList = [
-  'Januari',
-  'Februari',
-  'Maret',
-  'April',
-  'Mei',
-  'Juni',
-  'Juli',
-  'Agustus',
-  'September',
-  'Oktober',
-  'November',
-  'Desember',
-]
-
 const maksimalBayar = computed(() => {
-  const bulanIdx = bulanList.indexOf(props.filter?.bulan)
-  const tahun = Number(props.filter?.tahun) || new Date().getFullYear()
-  if (bulanIdx === -1) return '25'
-  return `25/${String(bulanIdx + 1).padStart(2, '0')}/${tahun}`
+  // Jatuh tempo adalah tanggal yang tersimpan pada tagihan periode ini,
+  // bukan angka 25 yang ditanam di kode. Semua baris dalam satu periode
+  // memakai tanggal yang sama; ambil nilai pertama yang tersedia.
+  const dueDate = allRows.value.find((row) => row?.jatuhTempo)?.jatuhTempo
+  if (!dueDate) return '-'
+  const date = parseLocalDate(dueDate)
+  if (!date) return String(dueDate)
+  return date.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  })
 })
 
 const close = () => {

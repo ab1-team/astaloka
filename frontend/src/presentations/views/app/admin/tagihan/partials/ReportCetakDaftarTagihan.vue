@@ -4,9 +4,11 @@
       <div class="page-header">
         <h2>DAFTAR TAGIHAN PEMAKAIAN</h2>
         <h2 class="mt-1 mb-0 leading-tight" style="font-size: 19px">
-          "TIRTO MULO" BUMDes BANGUN KENCANA
+          {{ lembaga?.nama || '"TIRTO MULO" BUMDes BANGUN KENCANA' }}
         </h2>
-        <p class="page-subtitle" style="font-size: 14px">KALURAHAN MULO KAPANEWON WONOSARI</p>
+        <p class="page-subtitle" style="font-size: 14px">
+          {{ lembaga?.alamat || 'KALURAHAN MULO KAPANEWON WONOSARI' }}
+        </p>
         <hr class="kop-single-divider" />
       </div>
 
@@ -90,7 +92,7 @@
           </td>
           <td class="text-right">
             {{
-              Number(item.tagihan || 0).toLocaleString('id-ID', {
+              sisaTagihan(item).toLocaleString('id-ID', {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
               })
@@ -113,7 +115,7 @@
           </td>
           <td class="text-right" style="font-weight: 700">
             {{
-              Number(totalTagihan).toLocaleString('id-ID', {
+              totalBelumDibayar.toLocaleString('id-ID', {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
               })
@@ -153,6 +155,18 @@ const totalDibayar = computed(() => {
   if (v == null) console.warn('[ReportCetak] totalDibayar missing from payload')
   return Number(v || 0)
 })
+
+// Baris "Belum Dibayar" adalah sisa tagihan, bukan total tagihan. Untuk
+// tagihan lunas nilainya harus 0 walau kolom "Dibayar" terisi penuh.
+const sisaTagihan = (item) => {
+  const total = Number(item?.tagihan || 0)
+  if (item?.is_paid || String(item?.status || '').toUpperCase() === 'PAID') {
+    return 0
+  }
+  return Math.max(0, total - Number(item?.paid_amount || 0))
+}
+
+const totalBelumDibayar = computed(() => Math.max(0, totalTagihan.value - totalDibayar.value))
 
 const bulans = [
   'Januari',

@@ -153,7 +153,12 @@ export function usePelanggan(router = null) {
   // Fungsi-fungsi penanganan aksi
   const handleEdit = (row) => {
     if (router) {
-      router.push(`/app/data-pelanggan/edit/${row.id}`)
+      // Pakai ID tiket asli (angka), bukan customer_code. customer_code
+      // mengandung titik (mis. "1.00.121276"); kalau dikirim ke endpoint
+      // /customers/{id}, MySQL bisa mengonversinya jadi angka 1 dan
+      // memuat pelanggan lain. ID tiket selalu tepat.
+      const id = row.realId ?? row.id
+      router.push(`/app/data-pelanggan/edit/${id}`)
     }
   }
 
@@ -164,10 +169,9 @@ export function usePelanggan(router = null) {
       successMessage: 'Data pelanggan berhasil dihapus',
       entity: 'pelanggan',
       onConfirm: async () => {
-        // Pakai id yang sama dengan handleEdit (customer_code || id) supaya
-        // backend menerima identifier yang konsisten. Keduanya sudah didukung
-        // findTicketByIdentifier(), jadi ini aman untuk kolom ID manapun.
-        await customerService.deleteCustomer(row.id)
+        // Sama seperti handleEdit: pakai ID tiket asli agar tidak salah
+        // pelanggan karena konversi numerik customer_code.
+        await customerService.deleteCustomer(row.realId ?? row.id)
         // fetchCustomers() membaca keyword & nomor halaman dari state, jadi
         // hasil pencarian yang sedang aktif tetap terjaga.
         await fetchCustomers()

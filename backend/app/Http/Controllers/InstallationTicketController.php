@@ -55,7 +55,7 @@ class InstallationTicketController extends Controller
 
             $relations = $wantsAll
                 ? [
-                    'package:id,name',
+                    'package:id,name,installation_fee,monthly_abodemen,late_penalty',
                     'village:id,village_name',
                     'customer:id,customer_code,ticket_id',
                     'survey.surveyor:id,name',
@@ -582,6 +582,9 @@ class InstallationTicketController extends Controller
                             [
                                 'name' => $targetTicket->applicant_name,
                                 'password' => Hash::make('password'),
+                                // Akun otomatis memakai password bawaan
+                                // 'password'; wajib diganti saat login pertama.
+                                'must_change_password' => true,
                                 'role' => 'pelanggan',
                             ]
                         );
@@ -719,6 +722,9 @@ class InstallationTicketController extends Controller
                         [
                             'name' => $installationTicket->applicant_name,
                             'password' => Hash::make('password'),
+                            // Sama seperti jalur registrasi: akun pelanggan
+                            // otomatis harus mengganti password bawaan.
+                            'must_change_password' => true,
                             'role' => 'pelanggan',
                         ]
                     );

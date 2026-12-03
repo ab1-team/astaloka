@@ -3,8 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Models\Customer;
-use App\Models\InstallationTicket;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -39,12 +39,13 @@ class ImportLegacyCustomersCommand extends Command
     public function handle(): int
     {
         $isDryRun = (bool) $this->option('dry-run');
-        $isForce  = (bool) $this->option('force');
+        $isForce = (bool) $this->option('force');
         $bizFilter = $this->option('business');
         $chunkSize = max(1, (int) $this->option('chunk'));
 
         if (! $isDryRun && ! $isForce) {
             $this->error('Wajib pakai --dry-run atau --force');
+
             return self::FAILURE;
         }
 
@@ -93,7 +94,7 @@ class ImportLegacyCustomersCommand extends Command
             'failed' => 0,
         ];
         $skipped = [];
-        $failed  = [];
+        $failed = [];
 
         // Password default seragam ('password') → hash bcrypt SEKALI saja.
         // Semua insert user baru memakai hash yang sama (bcrypt valid, login tetap 'password').
@@ -110,11 +111,13 @@ class ImportLegacyCustomersCommand extends Command
                     $stats['skipped']++;
                     $skipped[] = ['legacy_cust_id' => $row->id, 'nama' => $row->nama ?? '-', 'reason' => $reason];
                     $this->maybeLog($i + 1, $chunkSize, $totalRows, $stats);
+
                     continue;
                 }
 
                 if ($isDryRun) {
                     $this->maybeLog($i + 1, $chunkSize, $totalRows, $stats);
+
                     continue;
                 }
 
@@ -127,10 +130,13 @@ class ImportLegacyCustomersCommand extends Command
                     // Pakai DB::table langsung (lebih cepat dari Eloquent)
                     $now = now();
                     $userId = DB::table('users')->insertGetId([
-                        'name'       => $mapped['applicant_name'],
-                        'email'      => $email,
-                        'password'   => $defaultPasswordHash,
-                        'role'       => 'pelanggan',
+                        'name' => $mapped['applicant_name'],
+                        'email' => $email,
+                        'password' => $defaultPasswordHash,
+                        // Semua akun pelanggan hasil impor memakai password
+                        // bawaan 'password', jadi wajib diganti saat login.
+                        'must_change_password' => true,
+                        'role' => 'pelanggan',
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]);
@@ -141,14 +147,14 @@ class ImportLegacyCustomersCommand extends Command
                 // 2. Buat / update customers row
                 $ticketId = $mapped['ticket_id'];
                 $customerData = [
-                    'ticket_id'   => $ticketId,
-                    'user_id'     => $userId,
+                    'ticket_id' => $ticketId,
+                    'user_id' => $userId,
                     'customer_code' => $mapped['customer_code'],
                     'initial_meter_reading' => 0,
                     'meter_photo_url' => null,
                     'activated_at' => $mapped['activated_at'],
-                    'created_at'  => now(),
-                    'updated_at'  => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
                 ];
 
                 if (isset($existingCustomersByTicket[$ticketId])) {
@@ -248,10 +254,10 @@ class ImportLegacyCustomersCommand extends Command
                 WHERE status = 'A'";
         $bindings = [];
         if ($bizFilter) {
-            $sql .= " AND business_id = ?";
+            $sql .= ' AND business_id = ?';
             $bindings[] = $bizFilter;
         }
-        $sql .= " GROUP BY customer_id";
+        $sql .= ' GROUP BY customer_id';
         $rows = DB::connection('legacy')->select($sql, $bindings);
         foreach ($rows as $r) {
             $this->ticketMap[(int) $r->customer_id] = (int) $r->inst_id;
@@ -310,9 +316,13 @@ class ImportLegacyCustomersCommand extends Command
 
         foreach ($legacyInsts as $li) {
             $custId = $instToCust[$li->id] ?? null;
-            if (! $custId) continue;
+            if (! $custId) {
+                continue;
+            }
             $cust = $custById[$custId] ?? null;
-            if (! $cust) continue;
+            if (! $cust) {
+                continue;
+            }
 
             $name = strtolower(trim($cust->nama ?? ''));
             $key = $name.'|'.$li->desa.'|'.$li->package_id;
@@ -339,6 +349,7 @@ class ImportLegacyCustomersCommand extends Command
                 return true;
             }
         }
+
         return false;
     }
 
@@ -351,18 +362,21 @@ class ImportLegacyCustomersCommand extends Command
         $name = trim((string) ($row->nama ?? ''));
         if ($name === '') {
             $reason = 'nama kosong';
+
             return null;
         }
 
         // 1. Cari installation_ticket yg sudah di-import
         if (! isset($this->ticketMap[(int) $row->id])) {
             $reason = 'customer tidak punya installations.status=A (orphan)';
+
             return null;
         }
         $legacyInstId = $this->ticketMap[(int) $row->id];
 
         if (! isset($this->newTicketByLegacyInstId[$legacyInstId])) {
             $reason = "tidak ada installation_ticket baru untuk legacy inst_id={$legacyInstId}";
+
             return null;
         }
         $newTicketId = $this->newTicketByLegacyInstId[$legacyInstId];
@@ -371,6 +385,7 @@ class ImportLegacyCustomersCommand extends Command
         $legacyInst = $this->legacyInstById[$legacyInstId] ?? null;
         if (! $legacyInst) {
             $reason = "legacy installation_id={$legacyInstId} missing";
+
             return null;
         }
 
@@ -382,10 +397,10 @@ class ImportLegacyCustomersCommand extends Command
 
         return [
             'applicant_name' => $name,
-            'email'          => $email,
-            'ticket_id'      => $newTicketId,
-            'customer_code'  => (string) ($legacyInst->kode_instalasi ?? ''),
-            'activated_at'   => $activatedAt,
+            'email' => $email,
+            'ticket_id' => $newTicketId,
+            'customer_code' => (string) ($legacyInst->kode_instalasi ?? ''),
+            'activated_at' => $activatedAt,
         ];
     }
 
@@ -398,6 +413,7 @@ class ImportLegacyCustomersCommand extends Command
             $local = 'user'.$legacyId;
         }
         $candidate = $local.'@gmail.com';
+
         return $candidate;
         // Kalau duplicate dicek di caller (existingUsersByEmail skip + suffix manual)
     }
@@ -412,7 +428,7 @@ class ImportLegacyCustomersCommand extends Command
             return null;
         }
         try {
-            return \Carbon\Carbon::parse($val)->toDateTimeString();
+            return Carbon::parse($val)->toDateTimeString();
         } catch (\Throwable) {
             return null;
         }

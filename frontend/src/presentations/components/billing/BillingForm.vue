@@ -37,7 +37,7 @@
         <div class="space-y-1!">
           <div class="flex! items-start! gap-1.5!">
             <font-awesome-icon
-              icon="exchange-alt"
+              icon="arrow-right-arrow-left"
               class="text-rose-600! text-[10px]! mt-0.5! flex-shrink-0!"
             />
             <span>

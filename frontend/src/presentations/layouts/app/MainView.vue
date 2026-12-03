@@ -155,6 +155,8 @@ const handleLogout = async () => {
       localStorage.removeItem('user_role')
       localStorage.removeItem('user_data')
       localStorage.removeItem('auth_expires_at')
+      localStorage.removeItem('must_change_password')
+      localStorage.removeItem('must_change_password_checked')
 
       /*
        * `tenant_slug` ikut dibersihkan: slug-nya milik SESI ini. Kalau
@@ -173,6 +175,7 @@ const handleLogout = async () => {
       // di halaman login.
       uiStore.setUserRole('')
       uiStore.setUserData(null)
+      uiStore.setMustChangePassword(false)
       uiStore.setLembagaName('')
 
       router.push(`/login?logout=true&name=${encodeURIComponent(userName)}`)

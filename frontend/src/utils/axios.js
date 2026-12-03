@@ -137,6 +137,8 @@ axiosInstance.interceptors.response.use(
       localStorage.removeItem('user_data')
       localStorage.removeItem('user_role')
       localStorage.removeItem('auth_expires_at')
+      localStorage.removeItem('must_change_password')
+      localStorage.removeItem('must_change_password_checked')
 
       if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
         window.location.href = '/login?logout=expired'
@@ -165,6 +167,28 @@ axiosInstance.interceptors.response.use(
      */
     if (error.response && error.response.status === 402) {
       showInvoiceLockModal(error.response.data?.data ?? error.response.data?.tagihan ?? null)
+    }
+
+    /*
+     * 403 khusus wajib ganti password (kode dari EnforcePasswordChange).
+     *
+     * Bisa terjadi kalau flag baru disetel admin setelah user sudah login,
+     * atau sesi lama belum sempat melewati pemeriksaan router. Jangan
+     * diperlakukan seperti 403 izin biasa: set flag lalu buka halaman profil,
+     * tempat modal ganti password otomatis tampil.
+     */
+    if (error.response?.status === 403 && error.response?.data?.code === 'MUST_CHANGE_PASSWORD') {
+      localStorage.setItem('must_change_password', 'true')
+      if (typeof window !== 'undefined') {
+        if (window.location.pathname !== '/app/profil') {
+          window.location.href = '/app/profil'
+        } else {
+          // Sudah di profil: muat ulang supaya onMounted membaca flag dari
+          // GET /me dan langsung membuka modal. Tanpa ini, banner/modal tidak
+          // ikut berubah karena store belum tahu flag baru.
+          window.location.reload()
+        }
+      }
     }
 
     return Promise.reject(error)

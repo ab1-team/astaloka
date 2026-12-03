@@ -4,7 +4,9 @@
       <tr>
         <td width="15%">Nomor</td>
         <td width="45%">: ______________________</td>
-        <td width="40%" align="right">Tirto Mulo {{ payload?.sub_judul || tanggalSurat }}</td>
+        <td width="40%" align="right">
+          {{ tempatSurat ? `${tempatSurat} ` : '' }}{{ payload?.sub_judul || tanggalSurat }}
+        </td>
       </tr>
       <tr>
         <td>Lampiran</td>
@@ -123,6 +125,21 @@ import BaseReportLayout from '../layouts/BaseReportLayout.vue'
 const props = defineProps({
   payload: { type: Object, required: true },
 })
+
+/**
+ * Nama tempat pada baris tanggal surat hanya diambil dari identitas tenant.
+ * Fallback "Tirto Mulo" dipertahankan khusus dokumen lama Pamsides supaya
+ * tenant baru tidak mencetak lokasi milik lembaga lain.
+ */
+const isLegacyMulo = computed(() =>
+  /tirto\s*mulo|bangun\s*kencana|\bmulo\b/i.test(
+    `${props.payload?.lembaga?.nama_lembaga || ''} ${props.payload?.lembaga?.nama || ''} ${props.payload?.lembaga?.alamat || ''}`,
+  ),
+)
+const tempatSurat = computed(
+  () => props.payload?.lembaga?.tempat || (isLegacyMulo.value ? 'Tirto Mulo' : ''),
+)
+
 const tanggalSurat = computed(() => {
   const raw = props.payload?.periode?.tanggal_surat
   if (!raw) return '-'

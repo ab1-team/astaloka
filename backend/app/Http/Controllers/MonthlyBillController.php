@@ -161,7 +161,7 @@ class MonthlyBillController extends Controller
                     'penalty_amount' => $b->penalty_amount,
                     'total_amount' => $b->total_amount,
                     'status' => $b->status,
-                    'due_date' => $b->due_date,
+                    'due_date' => $b->due_date?->toDateString(),
                     'bill_payments' => ($b->billPayments ?? collect())->map(fn ($p) => [
                         'id' => $p->id ?? null,
                         'amount_paid' => $p->amount_paid ?? null,
@@ -200,7 +200,7 @@ class MonthlyBillController extends Controller
                     'penalty_amount' => $b->penalty_amount,
                     'total_amount' => $b->total_amount,
                     'status' => $b->status,
-                    'due_date' => $b->due_date,
+                    'due_date' => $b->due_date?->toDateString(),
                     'customer' => null,
                 ];
             }
@@ -245,7 +245,7 @@ class MonthlyBillController extends Controller
 
         $query = Customer::with(['user', 'ticket.package', 'ticket.village', 'ticket.user'])
             ->whereHas('ticket', function ($q) use ($userId) {
-                $q->whereIn('status', ['surveyed', 'unpaid', 'processing', 'completed', 'suspended']);
+                $q->whereIn('status', ['pending', 'surveyed', 'unpaid', 'processing', 'completed', 'suspended']);
                 if (! empty($userId)) {
                     $q->where('user_id', $userId);
                 }
@@ -439,7 +439,7 @@ class MonthlyBillController extends Controller
                 'denda' => $b->penalty_amount,
                 'status' => ($paid > 0 || $isNihil) ? 'PAID' : 'UNPAID',
                 'paid_amount' => $paid,
-                'due_date' => $b->due_date,
+                'due_date' => $b->due_date?->toDateString(),
             ];
         };
 
@@ -603,7 +603,7 @@ class MonthlyBillController extends Controller
                 'status' => $statusLabel,
                 'is_paid' => $statusLabel === 'PAID',
                 'paid_amount' => $paidAmount,
-                'due_date' => $bill?->due_date,
+                'due_date' => $bill?->due_date?->toDateString(),
                 // Periode tagihan ikut dikirim supaya frontend tidak
                 // perlu menebak dari filter halaman yang sedang aktif.
                 // Tanpa ini, edit dari tab lain bisa salah periode.
@@ -1315,7 +1315,7 @@ class MonthlyBillController extends Controller
                     'id' => $b->id,
                     'period' => $b->billing_period_month.'/'.$b->billing_period_year,
                     'amount' => $b->total_amount,
-                    'due_date' => $b->due_date,
+                    'due_date' => $b->due_date?->toDateString(),
                 ])->values(),
             ];
         })->values();

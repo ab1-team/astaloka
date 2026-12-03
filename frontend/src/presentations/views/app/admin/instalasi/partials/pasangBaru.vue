@@ -431,9 +431,7 @@
 
             <button
               @click="submitInstallationResult"
-              :disabled="
-                !installForm.initial_meter_reading || !installForm.photoFile || isSubmittingInstall
-              "
+              :disabled="!isMeterReadingFilled || !installForm.photoFile || isSubmittingInstall"
               class="w-full! flex! items-center! justify-center! gap-2! bg-slate-500! hover:bg-slate-600! text-white! font-bold! py-2.5! rounded-xl! shadow-lg! shadow-slate-200/50! transition-all! active:scale-95! disabled:opacity-50! disabled:cursor-not-allowed!"
             >
               <font-awesome-icon
@@ -512,6 +510,14 @@ const installForm = reactive({
   photoSource: null,
 })
 
+// Angka meter 0 adalah nilai yang sah. Jangan memakai truthiness di sini:
+// v-model pada input type="number" mengubah "0" menjadi number 0, sehingga
+// `!0` menahan tombol aktivasi walaupun meter dan foto sudah terisi.
+const isMeterReadingFilled = computed(() => {
+  const value = installForm.initial_meter_reading
+  return value !== '' && value !== null && value !== undefined
+})
+
 const installationResult = computed(() => {
   return customer.value?.rawData?.installation_result || null
 })
@@ -581,7 +587,7 @@ const submitInstallationResult = async () => {
     Swal.fire('Gagal', 'ID Tiket tidak ditemukan.', 'error')
     return
   }
-  if (!installForm.initial_meter_reading) {
+  if (!isMeterReadingFilled.value) {
     Swal.fire('Meter kosong', 'Masukkan angka meter awal.', 'warning')
     return
   }
@@ -670,7 +676,7 @@ const customer = computed(() => {
     noInduk: found.id,
     nik: found.nik,
     phone: found.phone,
-    abodemen: found.rawData?.package?.installation_fee || '0',
+    abodemen: found.rawData?.package?.monthly_abodemen ?? '0',
     installationFee: totalFee,
     tglOrder: found.orderDate || found.createdAt,
     paket: found.type,
@@ -808,8 +814,8 @@ const handleAdvance = async () => {
 watch(
   () => installationResult.value,
   (val) => {
-    if (val && !installForm.initial_meter_reading) {
-      installForm.initial_meter_reading = val.initial_meter_reading || ''
+    if (val && !isMeterReadingFilled.value) {
+      installForm.initial_meter_reading = val.initial_meter_reading ?? ''
     }
   },
   { immediate: true },

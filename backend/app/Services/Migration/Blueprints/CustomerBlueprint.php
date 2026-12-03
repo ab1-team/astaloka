@@ -282,6 +282,9 @@ class CustomerBlueprint implements MigrationBlueprint
             'initial_meter_reading' => round($meter, 2),
             'activated_at' => $aktif ?? now()->startOfDay()->toDateTimeString(),
             'password' => $this->sandi($row['sandi'] ?? null),
+            // Sama seperti UserBlueprint: kolom Sandi kosong berarti akun
+            // memakai password bawaan dan harus diganti saat login.
+            'must_change_password' => CellValue::kosongkan($row['sandi'] ?? null) === null,
             // Koordinat: lihat catatan pada `InstallationTicketBlueprint`.
             // 0,0 berarti Gulf of Guinea, bukan lokasi pelanggan.
             'lat' => 0.0,
@@ -519,6 +522,7 @@ class CustomerBlueprint implements MigrationBlueprint
             // Hash dihitung saat validasi, jadi commit tidak perlu
             // menunggu bcrypt 50 ms per baris.
             'password' => $data['password'],
+            'must_change_password' => (bool) ($data['must_change_password'] ?? false),
             'role' => 'pelanggan',
             'email_verified_at' => now(),
             'created_at' => now(),

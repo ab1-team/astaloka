@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 
 class CustomerController extends Controller
 {
@@ -27,17 +28,59 @@ class CustomerController extends Controller
      */
     private function findTicketByIdentifier($id): ?InstallationTicket
     {
+        $identifier = trim((string) $id);
+
+        if ($identifier === '') {
+            return null;
+        }
+
+        // 1) No. Induk / customer_code — HARUS dicari sebagai string.
+        //    Jangan memakai find() lebih dulu untuk identifier non-angka:
+        //    MySQL mengonversi string seperti "1.00.121276" menjadi angka 1,
+        //    sehingga find() salah mengembalikan tiket id 1 (pelanggan lain).
         $ticket = InstallationTicket::with(['user', 'customer'])
-            ->find($id);
+            ->whereHas('customer', fn ($q) => $q->where('customer_code', $identifier))
+            ->first();
 
         if ($ticket) {
             return $ticket;
         }
 
-        // Bukan id tiket: bisa jadi customer_code.
-        return InstallationTicket::with(['user', 'customer'])
-            ->whereHas('customer', fn ($q) => $q->where('customer_code', (string) $id))
-            ->first();
+        // 2) Fallback: ID tiket berupa angka murni (pelanggan draft yang
+        //    belum punya customer_code).
+        if (ctype_digit($identifier)) {
+            return InstallationTicket::with(['user', 'customer'])
+                ->find((int) $identifier);
+        }
+
+        return null;
+    }
+
+    /**
+     * User akun pelanggan yang sebenarnya.
+     *
+     * PENTING: `installation_tickets.user_id` menyimpan TEKNISI/cater yang
+     * menangani tiket (lihat ImportLegacyCustomersCommand), BUKAN akun login
+     * pelanggan. Akun pelanggan tersimpan di `customers.user_id`.
+     *
+     * Untuk tiket draft hasil form Tambah, record `customers` belum ada dan
+     * user pelanggan ditempatkan di `installation_tickets.user_id`.
+     *
+     * Jangan pernah mengembalikan user ber-role teknisi: form Ubah dulu memakai
+     * `$ticket->user`, sehingga menyimpan edit pelanggan justru mengganti nama
+     * teknisi yang menangani tiket tersebut.
+     */
+    private function pelangganUser(InstallationTicket $ticket): ?User
+    {
+        $customer = $ticket->customer()->first();
+
+        if ($customer && $customer->user && $customer->user->role === 'pelanggan') {
+            return $customer->user;
+        }
+
+        $ticketUser = $ticket->user;
+
+        return $ticketUser && $ticketUser->role === 'pelanggan' ? $ticketUser : null;
     }
 
     /**
@@ -69,6 +112,7 @@ class CustomerController extends Controller
                 'id',
                 'applicant_name',
                 'nik',
+                'rt',
                 'phone',
                 'address',
                 'status',
@@ -102,6 +146,7 @@ class CustomerController extends Controller
             $query->where(function ($sub) use ($like) {
                 $sub->where('applicant_name', 'like', $like)
                     ->orWhere('nik', 'like', $like)
+                    ->orWhere('rt', 'like', $like)
                     ->orWhere('phone', 'like', $like)
                     ->orWhere('address', 'like', $like)
                     // Kolom "ID" di UI menampilkan customer_code, jadi kode
@@ -127,6 +172,7 @@ class CustomerController extends Controller
             'id' => $t->id,
             'name' => $t->applicant_name,
             'nik' => $t->nik,
+            'rt' => $t->rt ?: '-',
             'no_telp' => $t->phone ?? '-',
             'address' => $t->address ?? '-',
             'status' => $t->status,
@@ -157,7 +203,7 @@ class CustomerController extends Controller
             'package',
             'package.waterTariffBlocks',
             'village',
-        ])->whereIn('status', ['completed', 'suspended', 'terminated']);
+        ])->whereIn('status', ['pending', 'surveyed', 'unpaid', 'processing', 'completed', 'suspended', 'terminated']);
 
         if ($hasBills) {
             $query->whereHas('customer.monthlyBills');
@@ -166,7 +212,10 @@ class CustomerController extends Controller
         if ($q) {
             $query->where(function ($sub) use ($q) {
                 $sub->where('applicant_name', 'like', "%{$q}%")
-                    ->orWhere('nik', 'like', "%{$q}%");
+                    ->orWhere('nik', 'like', "%{$q}%")
+                    ->orWhereHas('customer', function ($customerQuery) use ($q) {
+                        $customerQuery->where('customer_code', 'like', "%{$q}%");
+                    });
             });
         }
 
@@ -198,8 +247,12 @@ class CustomerController extends Controller
                 'address' => $t->address ?? '-',
                 'village' => $t->village?->village_name ?? '-',
                 'hamlet' => $t->village?->hamlet_name ?? '-',
-                'rt' => $t->village?->rt ?? null,
-                'rw' => $t->village?->rw ?? null,
+                // RT/RW milik TIKET instalasi, bukan desa: tabel `villages`
+                // tidak punya kolom rt/rw sama sekali, jadi `$t->village?->rt`
+                // SELALU null. Sumber yang benar sama dengan
+                // MonthlyBillController ('rt' => $customer->ticket?->rt).
+                'rt' => $this->blankToNull($t->rt),
+                'rw' => $this->blankToNull($t->rw),
                 'cater' => $t->user?->name ?? '-',
                 'package_id' => $package?->id ?? null,
                 'packageName' => $package?->name ?? 'Paket Standar',
@@ -345,26 +398,37 @@ class CustomerController extends Controller
             abort(404, 'Data pelanggan tidak ditemukan');
         }
 
+        $pelangganUser = $this->pelangganUser($ticket);
+
         $request->validate([
-            // NIK tidak unique (satu orang boleh punya beberapa sambungan).
-            'nik' => ['required', 'string', 'max:20'],
+            // NIK TIDAK divalidasi unik saat edit. Data legacy memang menyimpan
+            // banyak NIK duplikat (tiket ganda untuk orang yang sama / hasil
+            // impor), sehingga aturan unique membuat edit gagal 422 dan — karena
+            // error-nya dulu tidak ditampilkan — tombol simpan seperti berputar
+            // tanpa hasil. NIK tetap wajib berupa teks maksimal 20 karakter.
+            'nik' => ['nullable', 'string', 'max:20'],
             'nama_lengkap' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email,'.$ticket->user_id,
+            'email' => [
+                'required', 'email',
+                Rule::unique('users', 'email')->ignore($pelangganUser?->id),
+            ],
             'jenis_kelamin' => 'nullable|in:Laki-laki,Perempuan',
         ], [
             'jenis_kelamin.in' => 'Jenis kelamin tidak valid',
         ]);
 
-        DB::transaction(function () use ($request, $ticket) {
-            $ticket->user->update([
-                'name' => $request->nama_lengkap,
-                'email' => $request->email,
-                'password' => $request->password ? Hash::make($request->password) : $ticket->user->password,
-            ]);
+        DB::transaction(function () use ($request, $ticket, $pelangganUser) {
+            if ($pelangganUser) {
+                $pelangganUser->update([
+                    'name' => $request->nama_lengkap,
+                    'email' => $request->email,
+                    'password' => $request->password ? Hash::make($request->password) : $pelangganUser->password,
+                ]);
+            }
 
             $ticket->update([
                 'applicant_name' => $request->nama_lengkap,
-                'nik' => $request->nik,
+                'nik' => $this->blankToNull($request->nik),
                 'address' => $request->alamat_lengkap,
                 'phone' => $this->blankToNull($request->no_telp) ?? '0',
                 'gender' => $this->normalizeGender($request->jenis_kelamin),
@@ -387,12 +451,31 @@ class CustomerController extends Controller
             abort(404, 'Data pelanggan tidak ditemukan');
         }
 
+        // Pelanggan aktif sudah punya record `customers` + riwayat (tagihan,
+        // meter, dll). Jangan sampai terhapus: `customers.ticket_id` dan
+        // `monthly_bills.customer_id` memakai cascade, jadi menghapus tiket
+        // akan ikut menghapus tagihan pelanggan.
+        if ($ticket->customer()->exists()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'TICKET_IN_USE',
+                'message' => 'Pelanggan aktif tidak dapat dihapus karena sudah memiliki data pelanggan/tagihan.',
+                'usage' => 'pelanggan',
+            ], 409);
+        }
+
         return $this->safeDelete(
             fn () => DB::transaction(function () use ($ticket) {
-                if ($ticket->user) {
-                    $ticket->user->delete();
-                }
+                $pelangganUser = $this->pelangganUser($ticket);
+
+                // Hapus tiket lebih dulu: `customers.ticket_id` memakai
+                // cascadeOnDelete, sehingga baris customers ikut terhapus.
+                // Kalau user dihapus duluan, FK customers.user_id menahannya.
                 $ticket->delete();
+
+                if ($pelangganUser) {
+                    $pelangganUser->delete();
+                }
             }),
             'TICKET_IN_USE',
             'Data tiket',
@@ -414,7 +497,7 @@ class CustomerController extends Controller
             'data' => [
                 'id' => $ticket->id,
                 'name' => $ticket->applicant_name,
-                'email' => optional($ticket->user)->email,
+                'email' => optional($this->pelangganUser($ticket))->email,
                 'nik' => $ticket->nik,
                 'phone' => $ticket->phone ?? '-',
                 'address' => $ticket->address ?? '-',

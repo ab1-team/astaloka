@@ -195,6 +195,10 @@ class AuthController extends Controller
                     'role' => $user->role,
                 ],
                 'token' => $token,
+                // Akun hasil impor/reset admin masih memakai password bawaan.
+                // Frontend memakai flag ini untuk mengunci navigasi ke halaman
+                // profil sampai password benar-benar diganti.
+                'must_change_password' => (bool) $user->must_change_password,
                 /*
                  * Slug lokasi yang sedang dilayani.
                  *
@@ -305,6 +309,7 @@ class AuthController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role,
+                'must_change_password' => (bool) $user->must_change_password,
                 'phone' => $user->phone ?? null,
                 'avatar_url' => $user->avatar_path ?: null,
                 'identity' => $customer ? [
@@ -347,6 +352,10 @@ class AuthController extends Controller
 
             $user->update([
                 'password' => Hash::make($request->new_password),
+                // Password bawaan sudah diganti: blokir seluruh endpoint
+                // kembali dibuka. Disimpan dalam update yang sama dengan
+                // password supaya tidak ada keadaan setengah jadi.
+                'must_change_password' => false,
             ]);
 
             // Password-nya sendiri TIDAK ikut dicatat, hanya fakta bahwa penggantian

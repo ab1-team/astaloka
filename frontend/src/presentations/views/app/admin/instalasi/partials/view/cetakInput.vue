@@ -5,10 +5,10 @@
         <div class="header text-center mb-6">
           <h3 class="text-xs font-bold tracking-[2px] mb-1">FORM INPUT CATER</h3>
           <h1 class="text-lg font-extrabold mb-1 uppercase tracking-tight">
-            "TIRTO MULO" BUMDes BANGUN KENCANA
+            {{ identitas.nama }}
           </h1>
           <h2 class="text-xs font-semibold uppercase tracking-wide">
-            KALURAHAN MULO KAPANEWON WONOSARI
+            {{ identitas.alamat }}
           </h2>
           <div class="w-full h-[2px] bg-slate-800 mt-2 mb-4"></div>
         </div>
@@ -118,11 +118,24 @@
 import { onMounted, ref, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { usePemakaianAir } from '@/composables/usePemakaianAir'
+import { ensureIdentitas } from '@/composables/useIdentitasLembaga'
 
 const route = useRoute()
 const { filteredData, filter, refreshData } = usePemakaianAir()
 
 const dusun = ref(route.query.dusun || '')
+const identitas = ref({
+  nama: '"TIRTO MULO" BUMDes BANGUN KENCANA',
+  alamat: 'KALURAHAN MULO KAPANEWON WONOSARI',
+})
+
+const loadIdentitas = async () => {
+  const data = await ensureIdentitas()
+  identitas.value = {
+    nama: data.nama_lembaga || data.nama || '"TIRTO MULO" BUMDes BANGUN KENCANA',
+    alamat: data.alamat || 'KALURAHAN MULO KAPANEWON WONOSARI',
+  }
+}
 
 const printedData = computed(() => {
   if (!dusun.value || dusun.value === 'Semua') {
@@ -143,7 +156,7 @@ onMounted(async () => {
     filter.value.bulan = route.query.bulan
   }
 
-  await refreshData()
+  await Promise.all([refreshData(), loadIdentitas()])
 
   setTimeout(() => {
     window.print()

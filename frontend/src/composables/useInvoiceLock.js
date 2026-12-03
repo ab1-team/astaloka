@@ -186,7 +186,7 @@ const salinKeClipboard = async (data) => {
   const teks = [
     'TAGIHAN LANGGANAN ASTALOKA',
     ...invoices.map(
-      (i) => `${i.nomor} | ${rupiah(i.jumlah)} | ${sisaHariText(i.sisa_hari, i.terlambat)}`
+      (i) => `${i.nomor} | ${rupiah(i.jumlah)} | ${sisaHariText(i.sisa_hari, i.terlambat)}`,
     ),
     '',
     `Total: ${rupiah(data?.total_tagihan)}`,
@@ -349,6 +349,8 @@ const defaultLogout = async () => {
     localStorage.removeItem('user_data')
     localStorage.removeItem('user_role')
     localStorage.removeItem('auth_expires_at')
+    localStorage.removeItem('must_change_password')
+    localStorage.removeItem('must_change_password_checked')
 
     // Slug milik sesi ini: sisa di sini akan dipakai lokasi berikutnya yang
     // login di lokasi berbeda (lihat `utils/tenantSlug.js`).

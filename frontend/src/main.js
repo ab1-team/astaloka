@@ -90,6 +90,10 @@ import {
   faArrowRight,
   faArrowDown,
   faArrowUp,
+  // Alias `exchange-alt` dari FontAwesome 5 tidak ada di paket FA7.
+  // Kartu "Advance" di BillingForm memakai panah dua arah ini; tanpa
+  // pendaftaran, ikonnya hanya merender <svg> kosong.
+  faArrowRightArrowLeft,
   faInfoCircle,
   faWater,
   faChartColumn,
@@ -336,6 +340,7 @@ library.add(
   faArrowRight,
   faArrowDown,
   faArrowUp,
+  faArrowRightArrowLeft,
   faInfoCircle,
   faWater,
   faChartColumn,

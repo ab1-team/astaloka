@@ -57,7 +57,9 @@
               :title="avatarFile?.name || avatarFileName"
             >
               <font-awesome-icon icon="file-image" class="text-[10px]! shrink-0!" />
-              <span class="truncate!">{{ avatarFile?.name || avatarFileName || 'Foto tersimpan' }}</span>
+              <span class="truncate!">{{
+                avatarFile?.name || avatarFileName || 'Foto tersimpan'
+              }}</span>
               <span v-if="avatarFile" class="text-slate-400! shrink-0!">
                 • {{ (avatarFile.size / 1024).toFixed(1) }} KB
               </span>
@@ -89,6 +91,31 @@
       </div>
     </ContentCard>
 
+    <ContentCard
+      v-if="mustChangePassword"
+      variant="bordered"
+      padding="normal"
+      rounded="xl"
+      class="border-amber-200! bg-amber-50!"
+    >
+      <div class="flex! flex-col! sm:flex-row! items-start! sm:items-center! gap-3!">
+        <div class="flex! items-center! gap-3! min-w-0!">
+          <font-awesome-icon icon="key" class="text-amber-600! shrink-0!" />
+          <p class="text-sm! font-medium! text-amber-800!">
+            Anda wajib mengganti password terlebih dahulu sebelum menggunakan menu lain.
+          </p>
+        </div>
+        <BaseButton
+          variant="info"
+          class="sm:ml-auto! shrink-0!"
+          icon="key"
+          @click="openPasswordModal"
+        >
+          Ubah Password
+        </BaseButton>
+      </div>
+    </ContentCard>
+
     <ContentCard variant="bordered" padding="large" rounded="xl" hoverable>
       <template #header>
         <div class="flex! items-center! justify-between! mb-4!">
@@ -116,7 +143,7 @@
         <div
           class="flex! flex-col! sm:flex-row! justify-end! items-stretch! sm:items-center! gap-3! mt-8! pt-6! border-t! border-slate-100!"
         >
-          <BaseButton variant="info" @click="showModal = true" class="shadow-sm!" icon="key">
+          <BaseButton variant="info" @click="openPasswordModal" class="shadow-sm!" icon="key">
             Ubah Password
           </BaseButton>
           <BaseButton variant="secondary" @click="saveProfile" :loading="isSaving" icon="save">
@@ -231,6 +258,7 @@ import ContentCard from '@/presentations/components/ui/ContentCard.vue'
 import BaseInput from '@/presentations/components/ui/BaseInput.vue'
 import BaseButton from '@/presentations/components/ui/BaseButton.vue'
 import profileService from '@/services/profile.service'
+import { useUiStore } from '@/stores/uiStore'
 import { showSuccessToast, showErrorToast } from '@/utils/swal'
 import { storageUrl } from '@/utils/storage'
 
@@ -277,6 +305,8 @@ const ProfileField = {
   },
 }
 
+const uiStore = useUiStore()
+const mustChangePassword = computed(() => uiStore.mustChangePassword)
 const showModal = ref(false)
 const isSaving = ref(false)
 const isUpdatingPassword = ref(false)
@@ -340,6 +370,9 @@ const loadProfile = async () => {
     form.name = data.name || ''
     form.email = data.email || ''
     role.value = data.role || ''
+    if (typeof data.must_change_password === 'boolean') {
+      uiStore.setMustChangePassword(data.must_change_password)
+    }
     if (data.avatar_url) {
       avatarPreview.value = storageUrl(`storage/${data.avatar_url}`)
       avatarFileName.value = String(data.avatar_url).split('/').pop()
@@ -431,7 +464,17 @@ const resetPasswordForm = () => {
   passwordForm.new_password_confirmation = ''
 }
 
+const openPasswordModal = () => {
+  showModal.value = true
+}
+
 const closeModal = () => {
+  // Selama password masih bawaan, modal tidak boleh ditutup: seluruh
+  // navigasi lain memang sedang dikunci router.
+  if (mustChangePassword.value) {
+    showErrorToast({ message: 'Password wajib diganti sebelum melanjutkan' })
+    return
+  }
   showModal.value = false
   resetPasswordForm()
 }
@@ -449,6 +492,8 @@ const changePassword = async () => {
   try {
     isUpdatingPassword.value = true
     await profileService.updatePassword({ ...passwordForm })
+    uiStore.setMustChangePassword(false)
+    localStorage.removeItem('must_change_password_checked')
     showSuccessToast('Password berhasil diperbarui')
     closeModal()
   } catch (error) {
@@ -458,8 +503,13 @@ const changePassword = async () => {
   }
 }
 
-onMounted(() => {
-  loadProfile()
+onMounted(async () => {
+  await loadProfile()
+  // Modal langsung terbuka kalau backend menyatakan password masih bawaan.
+  // Ini juga menangani sesi lama yang flag-nya baru diketahui dari GET /me.
+  if (mustChangePassword.value) {
+    openPasswordModal()
+  }
 })
 </script>
 

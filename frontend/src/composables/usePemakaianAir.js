@@ -419,6 +419,15 @@ export function usePemakaianAir() {
     /* debug log removed */
   }
   const handleEdit = (row) => {
+    if (row?.status === 'PAID') {
+      MySwal.fire({
+        icon: 'info',
+        title: 'Sudah lunas',
+        text: 'Pemakaian yang sudah lunas tidak dapat diedit.',
+      })
+      return
+    }
+
     selectedRow.value = { ...row }
     showEditModal.value = true
   }

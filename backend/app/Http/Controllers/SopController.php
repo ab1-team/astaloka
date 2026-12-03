@@ -256,16 +256,27 @@ class SopController extends Controller
             $s = Setting::firstOrNew([]);
             $s->key = $s->key ?: 'sop';
 
-            if ($s->logo) {
-                $oldPath = 'sop/logo/'.$s->logo;
+            $file = $request->file('logo');
+
+            // Nama asli dari browser bisa mengandung spasi, garis miring,
+            // karakter non-ASCII, atau `..`. Sanitasi dulu supaya path yang
+            // disimpan selalu aman dan URL-nya tidak pecah.
+            $original = basename(str_replace('\\', '/', (string) $file->getClientOriginalName()));
+            $extension = strtolower($file->getClientOriginalExtension() ?: 'png');
+            $base = preg_replace('/[^A-Za-z0-9._-]/', '_', pathinfo($original, PATHINFO_FILENAME));
+            $base = trim((string) $base, '._-') ?: 'logo';
+
+            $fileName = time().'_'.$base.'.'.$extension;
+            $file->storeAs('sop/logo', $fileName, 'public');
+
+            // Hapus logo lama SETELAH logo baru berhasil disimpan. Kalau
+            // upload gagal, logo lama tidak ikut hilang.
+            if ($s->logo && $s->logo !== $fileName) {
+                $oldPath = 'sop/logo/'.basename($s->logo);
                 if (Storage::disk('public')->exists($oldPath)) {
                     Storage::disk('public')->delete($oldPath);
                 }
             }
-
-            $file = $request->file('logo');
-            $fileName = time().'_'.$file->getClientOriginalName();
-            $file->storeAs('sop/logo', $fileName, 'public');
 
             $s->logo = $fileName;
             $s->save();

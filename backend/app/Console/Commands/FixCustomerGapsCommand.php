@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Customer;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -20,11 +21,12 @@ class FixCustomerGapsCommand extends Command
     public function handle(): int
     {
         $isDryRun = (bool) $this->option('dry-run');
-        $isForce  = (bool) $this->option('force');
+        $isForce = (bool) $this->option('force');
         $chunkSize = max(1, (int) $this->option('chunk'));
 
         if (! $isDryRun && ! $isForce) {
             $this->error('Wajib --dry-run atau --force');
+
             return self::FAILURE;
         }
         $this->warn($isDryRun ? 'DRY-RUN' : 'FORCE MODE');
@@ -93,7 +95,7 @@ class FixCustomerGapsCommand extends Command
             'failed' => 0,
         ];
         $skipped = [];
-        $failed  = [];
+        $failed = [];
 
         // Track inst yang sudah diambil supaya tiap inst hanya 1 customer row
         $instTaken = [];
@@ -132,6 +134,7 @@ class FixCustomerGapsCommand extends Command
                 if (empty($legacyPkgIds)) {
                     $stats['skipped']++;
                     $skipped[] = ['ticket_id' => $t->id, 'reason' => 'no legacy pkg mapping'];
+
                     continue;
                 }
 
@@ -146,6 +149,7 @@ class FixCustomerGapsCommand extends Command
                 if (empty($candidates)) {
                     $stats['skipped']++;
                     $skipped[] = ['ticket_id' => $t->id, 'reason' => 'no legacy inst match', 'name' => $t->applicant_name];
+
                     continue;
                 }
 
@@ -159,7 +163,7 @@ class FixCustomerGapsCommand extends Command
                 }
                 if (! $pick) {
                     // semua sdh dipakai → ambil terlama
-                    usort($candidates, fn($a, $b) => $a->inst_id <=> $b->inst_id);
+                    usort($candidates, fn ($a, $b) => $a->inst_id <=> $b->inst_id);
                     $pick = $candidates[0];
                 }
 
@@ -168,6 +172,7 @@ class FixCustomerGapsCommand extends Command
                 if ($realName === '') {
                     $stats['skipped']++;
                     $skipped[] = ['ticket_id' => $t->id, 'reason' => 'nama kosong'];
+
                     continue;
                 }
 
@@ -182,6 +187,7 @@ class FixCustomerGapsCommand extends Command
                 if ($isDryRun) {
                     $stats['new_cust']++;
                     $instTaken[(int) $pick->inst_id] = true;
+
                     continue;
                 }
 
@@ -194,6 +200,7 @@ class FixCustomerGapsCommand extends Command
                         'name' => $realName,
                         'email' => $email,
                         'password' => Hash::make('password'),
+                        'must_change_password' => true,
                         'role' => 'pelanggan',
                         'created_at' => $now,
                         'updated_at' => $now,
@@ -224,7 +231,7 @@ class FixCustomerGapsCommand extends Command
                 $aktif = $pick->aktif ?? null;
                 if ($aktif && trim((string) $aktif) !== '' && trim((string) $aktif) !== '0000-00-00') {
                     try {
-                        $activatedAt = \Carbon\Carbon::parse($aktif)->toDateTimeString();
+                        $activatedAt = Carbon::parse($aktif)->toDateTimeString();
                     } catch (\Throwable) {
                         $activatedAt = null;
                     }
@@ -303,6 +310,7 @@ class FixCustomerGapsCommand extends Command
                 return true;
             }
         }
+
         return false;
     }
 
