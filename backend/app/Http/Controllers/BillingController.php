@@ -85,9 +85,12 @@ class BillingController extends Controller
         $year = $request->year;
         $month = $request->month;
 
-        // Cek apakah tagihan bulan ini sudah digenerate
+        // Cek apakah tagihan bulan ini sudah digenerate. Tagihan segmen
+        // `lama` (penutup meter lama) tidak dihitung, supaya periode yang
+        // sudah direset tetap bisa digenerate tagihan `baru`-nya.
         $alreadyGenerated = MonthlyBill::where('billing_period_year', $year)
             ->where('billing_period_month', $month)
+            ->where('meter_segment', '!=', 'lama')
             ->exists();
 
         if ($alreadyGenerated) {
@@ -120,11 +123,59 @@ class BillingController extends Controller
 
         $customers = Customer::with([
             'meterReadings',
+            'meterResets',
             'ticket.package.waterTariffBlocks',
         ])->get();
 
+        // Pelanggan yang periodenya sudah direset tetapi angka meter barunya
+        // belum dicatat tidak boleh ikut digenerate. Baris meter yang ada
+        // masih angka AKHIR METER LAMA (penutup), jadi membuat tagihan `baru`
+        // sekarang akan menghitung pemakaian dari meter lama dan dobel besar.
+        $pendingReset = $customers->filter(function ($customer) use ($year, $month) {
+            $reset = $customer->meterResets->first(
+                fn ($r) => (int) $r->period_year === (int) $year
+                    && (int) $r->period_month === (int) $month
+            );
+            if (! $reset) {
+                return false;
+            }
+
+            $reading = $customer->meterReadings->first(
+                fn ($r) => (int) $r->reading_year === (int) $year
+                    && (int) $r->reading_month === (int) $month
+            );
+
+            return $reading
+                && abs((float) $reset->new_meter_start - (float) $reset->old_meter_final) >= 0.0001
+                && abs((float) $reading->meter_value - (float) $reset->old_meter_final) < 0.0001;
+        });
+
+        if ($pendingReset->isNotEmpty()) {
+            $names = $pendingReset
+                ->take(3)
+                ->map(fn ($c) => optional($c->user)->name ?? $c->ticket?->applicant_name ?? $c->customer_code)
+                ->filter()
+                ->implode(', ');
+
+            $extra = $pendingReset->count() > 3 ? ' dan '.($pendingReset->count() - 3).' lainnya' : '';
+
+            return response()->json([
+                'success' => false,
+                'data' => [
+                    'message' => "Masih ada {$pendingReset->count()} pelanggan yang sudah reset meter tetapi angka meter barunya belum dicatat ({$names}{$extra}). Catat dulu meter baru sebelum generate tagihan.",
+                ],
+            ], 422);
+        }
+
         $bills = [];
         foreach ($customers as $customer) {
+            // Pelanggan tanpa tiket/paket tidak bisa ditagih. Tanpa guard ini
+            // `generateForCustomer()` akan melempar error 500 saat mengakses
+            // `$customer->ticket->package`.
+            if (! $customer->ticket || ! $customer->ticket->package) {
+                continue;
+            }
+
             $bills[] = $this->billingService->generateForCustomer($customer, $year, $month);
         }
 

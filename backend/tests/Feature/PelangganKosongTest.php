@@ -76,12 +76,12 @@ class PelangganKosongTest extends TestCase
     }
 
     /**
-     * Dua pelanggan dengan NIK sama berarti ambiguous di mana-mana: daftar,
-     * pencarian tagihan, dan pengecekan NIK di form Tambah. Yang kedua harus
-     * ditolak, bukan diam-diam dibuatkan.
+     * Satu orang boleh punya beberapa sambungan (rumah + usaha), jadi NIK
+     * yang sama HARUS bisa dipakai lebih dari sekali. Yang membedakan tiap
+     * sambungan adalah email login, kode pelanggan, dan nomor sambungan.
      */
     #[Test]
-    public function nik_ganda_ditolak_dengan_pesan_yang_jelas(): void
+    public function nik_ganda_diperbolehkan_untuk_sambungan_kedua(): void
     {
         Sanctum::actingAs($this->admin(), ['*']);
 
@@ -97,35 +97,32 @@ class PelangganKosongTest extends TestCase
             'package_id' => $this->packageId(),
         ];
 
-        // Catatan: pakai array_merge, BUKAN operator `+`. `+` tidak
-        // menimpa key yang sudah ada, jadi email kedua diam-diam tetap sama
-        // dan penolakan datang dari unique:users,email — bukan dari NIK.
         $this->postJson('/api/customers', array_merge($payload, [
             'nik' => '3273010101010099',
             'email' => 'nik-kembar-1@pdam.test',
+            'alamat_lengkap' => 'Jl. Kembar No. 1 (rumah)',
         ]))->assertCreated();
 
-        $response = $this->postJson('/api/customers', array_merge($payload, [
+        $this->postJson('/api/customers', array_merge($payload, [
             'nik' => '3273010101010099',
             'email' => 'nik-kembar-2@pdam.test',
-        ]));
-
-        $response->assertStatus(422, 'NIK ganda harus ditolak, bukan dibuatkan pelanggan kedua.');
+            'alamat_lengkap' => 'Jl. Kembar No. 1 (usaha)',
+        ]))->assertCreated();
 
         $this->assertSame(
-            1,
+            2,
             InstallationTicket::where('nik', '3273010101010099')->count(),
-            'Terdapat lebih dari satu tiket dengan NIK yang sama.'
+            'NIK yang sama harus boleh dipakai untuk sambungan kedua.'
         );
     }
 
     /**
-     * Form Tambah menampilkan "NIK sudah digunakan" lalu mengisi data lama
-     * dari pelanggan tersebut. Kalau NIK ganda tetap bisa disimpan lewat
-     * API, cek itu hanya hiasan.
+     * Mengubah pelanggan yang NIK-nya sudah dipakai sambungan lain tetap
+     * boleh disimpan. Dulu validasi unique membuat edit data legacy dengan
+     * NIK duplikat gagal 422 tanpa penjelasan.
      */
     #[Test]
-    public function nik_yang_sudah_ada_tidak_bisa_dipakai_ulang(): void
+    public function edit_pelanggan_dengan_nik_yang_sudah_dipakai_sambungan_lain_tetap_bisa(): void
     {
         Sanctum::actingAs($this->admin(), ['*']);
 
@@ -153,11 +150,29 @@ class PelangganKosongTest extends TestCase
             'tgl_lahir' => '1990-05-06',
             'jenis_kelamin' => 'Laki-laki',
             'no_telp' => '081200000004',
-            'alamat_lengkap' => 'Jl. Palsu No. 2',
+            'alamat_lengkap' => 'Jl. Sambungan No. 2',
             'package_id' => $packageId,
-        ])->assertStatus(422);
+        ])->assertCreated();
 
-        // Pelanggan pertama tidak boleh ikut berubah.
+        $kedua = InstallationTicket::where('nik', '3273010101010088')
+            ->where('applicant_name', 'Pemakai NIK')
+            ->firstOrFail();
+
+        $this->putJson('/api/customers/'.$kedua->id, [
+            'nik' => '3273010101010088',
+            'nama_lengkap' => 'Pemakai NIK Diperbarui',
+            'email' => 'pemakai-nik@pdam.test',
+            'alamat_lengkap' => 'Jl. Sambungan No. 2',
+            'jenis_kelamin' => 'Laki-laki',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('installation_tickets', [
+            'id' => $kedua->id,
+            'nik' => '3273010101010088',
+            'applicant_name' => 'Pemakai NIK Diperbarui',
+        ]);
+
+        // Sambungan pertama tidak boleh ikut berubah.
         $this->assertDatabaseHas('installation_tickets', [
             'nik' => '3273010101010088',
             'applicant_name' => 'Pemilik NIK',

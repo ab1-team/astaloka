@@ -103,9 +103,10 @@ import { usePemakaianAir } from '@/composables/usePemakaianAir'
 import { usePdfPreview, THUMB_RENDER_BUFFER } from '@/composables/usePdfPreview'
 import { useSettingsStore } from '@/stores/settingsStore.js'
 import { PER_PAGE_ROWS, FIRST_PAGE_ROWS } from '@/utils/reportConfig'
+import { applyUsageSegment } from '@/utils/usageSegment'
 
 const route = useRoute()
-const { filter, refreshData, groupedData, resolveTeknisiLabel, isTechnician, currentUserLabel } =
+const { filter, refreshData, tableData, resolveTeknisiLabel, isTechnician, currentUserLabel } =
   usePemakaianAir()
 const settingsStore = useSettingsStore()
 
@@ -164,16 +165,53 @@ const selectedIdSet = computed(() => {
   return ids.length > 0 ? new Set(ids) : null
 })
 
+const selectedSegment = (() => {
+  const fromStorage = sessionStorage.getItem('cetak_print_segment_daftar')
+  const raw = fromStorage || route.query.segment
+  if (fromStorage) sessionStorage.removeItem('cetak_print_segment_daftar')
+  return raw ? String(raw) : ''
+})()
+
+// Nilai urut RT: angka pertama yang ditemukan (mendukung "03", "001", "RT 3").
+// RT kosong / "-" ditaruh paling akhir.
+const rtSortValue = (row) => {
+  const match = String(row?.rt ?? '').match(/\d+/)
+  return match ? parseInt(match[0], 10) : Number.POSITIVE_INFINITY
+}
+
+// Urutkan berdasarkan RT terkecil saja (urutan lain dibiarkan seperti aslinya).
+const sortByRt = (rows) =>
+  [...rows].sort((a, b) => {
+    const ra = rtSortValue(a)
+    const rb = rtSortValue(b)
+    if (ra === rb) return 0
+    return ra - rb
+  })
+
+const segmentGroups = computed(() => {
+  const rows = applyUsageSegment(
+    Array.isArray(tableData.value) ? tableData.value : [],
+    selectedSegment,
+  )
+  const groups = {}
+  rows.forEach((item) => {
+    const dusun = item.dusun || 'Lainnya'
+    if (!groups[dusun]) groups[dusun] = []
+    groups[dusun].push(item)
+  })
+  return groups
+})
+
 const orientationClass = computed(() => PAGE_CONFIG.orientation)
 
 const buildPages = () => {
-  const groups = groupedData.value || {}
+  const groups = segmentGroups.value || {}
   const ids = selectedIdSet.value
   const entries = Object.entries(groups)
     .map(([dusun, members]) => {
       let filtered = members.filter((m) => m.jatuhTempo != null)
       if (ids) filtered = filtered.filter((m) => ids.has(String(m.id)))
-      return [dusun, filtered]
+      return [dusun, sortByRt(filtered)]
     })
     .filter(([, members]) => members.length > 0)
 
