@@ -230,12 +230,12 @@ const buildPages = () => {
       rtStr === '-' ||
       rtStr.toLowerCase() === 'null' ||
       rtStr.toLowerCase() === 'undefined'
-    const rtLabel = rtIsMissing ? 'RT. 00' : `RT. ${rtStr}`
-    const alamat = [customer.dusun, rtLabel].filter(Boolean).join(', ') || customer.alamat || '-'
+    const rtLabel = rtIsMissing ? '' : `RT. ${rtStr}`
+    const alamat = customer.alamat || [customer.dusun, rtLabel].filter(Boolean).join(', ') || '-'
     return {
       ...customer,
       alamat,
-      noUrut: customer.id ?? '-',
+      noUrut: customer.customer_code || customer.id || '-',
     }
   }
 

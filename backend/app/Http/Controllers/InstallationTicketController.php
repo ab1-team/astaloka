@@ -55,7 +55,7 @@ class InstallationTicketController extends Controller
 
             $relations = $wantsAll
                 ? [
-                    'package:id,name',
+                    'package:id,name,installation_fee,monthly_abodemen,late_penalty',
                     'village:id,village_name',
                     'customer:id,customer_code,ticket_id',
                     'survey.surveyor:id,name',

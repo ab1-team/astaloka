@@ -21,8 +21,8 @@
             <div class="kop-nama-usaha">
               {{ lembaga?.nama || 'NAMA USAHA LAYANAN PUBLIK' }}
             </div>
-            <div class="kop-nama-kec">
-              <b>{{ lembaga?.alamat_kab || 'ALAMAT LEMBAGA' }}</b>
+            <div v-if="lembaga?.alamat_kab" class="kop-nama-kec">
+              <b>{{ lembaga.alamat_kab }}</b>
             </div>
 
             <div class="kop-info-sub">

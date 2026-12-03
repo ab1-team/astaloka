@@ -24,65 +24,65 @@ class BillingPaymentPeriodTest extends TestCase
     {
         parent::setUp();
         $this->admin = User::create([
-            'name'     => 'Admin Test',
-            'email'    => 'admin@pdam.test',
+            'name' => 'Admin Test',
+            'email' => 'admin@pdam.test',
             'password' => Hash::make('password'),
-            'role'     => 'admin',
+            'role' => 'admin',
         ]);
     }
 
     private function makeCustomer(string $code = 'PDAM-TEST-00001'): Customer
     {
         $package = InstallationPackage::create([
-            'name'             => 'Paket Test',
+            'name' => 'Paket Test',
             'installation_fee' => 1_500_000,
             'monthly_abodemen' => 15_000,
-            'late_penalty'     => 10_000,
+            'late_penalty' => 10_000,
         ]);
 
         $user = User::create([
-            'name'     => 'Pelanggan Test',
-            'email'    => 'pelanggan@pdam.test',
+            'name' => 'Pelanggan Test',
+            'email' => 'pelanggan@pdam.test',
             'password' => Hash::make('password'),
-            'role'     => 'pelanggan',
+            'role' => 'pelanggan',
         ]);
 
         $ticket = InstallationTicket::create([
-            'package_id'     => $package->id,
+            'package_id' => $package->id,
             'applicant_name' => 'Pelanggan Test',
-            'nik'            => '3300000000000001',
-            'address'        => 'Jl. Test No. 1',
-            'lat'            => -7.797068,
-            'lng'            => 110.370529,
-            'status'         => 'completed',
-            'created_by'     => $this->admin->id,
+            'nik' => '3300000000000001',
+            'address' => 'Jl. Test No. 1',
+            'lat' => -7.797068,
+            'lng' => 110.370529,
+            'status' => 'completed',
+            'created_by' => $this->admin->id,
         ]);
 
         return Customer::create([
-            'ticket_id'             => $ticket->id,
-            'user_id'               => $user->id,
-            'customer_code'         => $code,
+            'ticket_id' => $ticket->id,
+            'user_id' => $user->id,
+            'customer_code' => $code,
             'initial_meter_reading' => 0,
-            'meter_photo_url'       => '/storage/test.jpg',
-            'activated_at'          => now(),
+            'meter_photo_url' => '/storage/test.jpg',
+            'activated_at' => now(),
         ]);
     }
 
     private function makeBill(Customer $customer, array $attrs = []): MonthlyBill
     {
         return MonthlyBill::create(array_merge([
-            'customer_id'          => $customer->id,
-            'billing_period_year'  => 2026,
+            'customer_id' => $customer->id,
+            'billing_period_year' => 2026,
             'billing_period_month' => 7,
-            'meter_reading_start'  => 0,
-            'meter_reading_end'    => 10,
-            'usage_m3'             => 10,
-            'usage_charge'         => 50_000,
-            'abodemen'             => 15_000,
-            'penalty_amount'       => 0,
-            'total_amount'         => 65_000,
-            'status'               => 'unpaid',
-            'due_date'             => '2026-08-10',
+            'meter_reading_start' => 0,
+            'meter_reading_end' => 10,
+            'usage_m3' => 10,
+            'usage_charge' => 50_000,
+            'abodemen' => 15_000,
+            'penalty_amount' => 0,
+            'total_amount' => 65_000,
+            'status' => 'unpaid',
+            'due_date' => '2026-08-10',
         ], $attrs));
     }
 
@@ -95,17 +95,17 @@ class BillingPaymentPeriodTest extends TestCase
     private function makeOverdueJournal(MonthlyBill $bill, string $akunKredit, $saldo): Transaction
     {
         return Transaction::create([
-            'tgl_transaksi'        => now(),
-            'account_debet'        => '1.1.03.01',
-            'account_kredit'       => $akunKredit,
-            'transaction_group'    => null,
-            'reverence_type'       => 'overdue_bill',
-            'reverence_id'         => $bill->id,
+            'tgl_transaksi' => now(),
+            'account_debet' => '1.1.03.01',
+            'account_kredit' => $akunKredit,
+            'transaction_group' => null,
+            'reverence_type' => 'overdue_bill',
+            'reverence_id' => $bill->id,
             'keterangan_transaksi' => 'Piutang '.$bill->periodLabel(),
-            'relasi'               => 'PDAM-TEST-00001',
-            'saldo'                => $saldo,
-            'id_user'              => $this->admin->id,
-            'urutan'               => Transaction::max('id') + 1,
+            'relasi' => 'PDAM-TEST-00001',
+            'saldo' => $saldo,
+            'id_user' => $this->admin->id,
+            'urutan' => Transaction::max('id') + 1,
         ]);
     }
 
@@ -139,8 +139,8 @@ class BillingPaymentPeriodTest extends TestCase
 
         $this->postJson("/api/monthly-bills/{$bill->id}/pay", [
             'payment_method' => 'cash',
-            'amount_paid'    => 65_000,
-            'paid_at_date'   => now()->addDay()->toDateString(),
+            'amount_paid' => 65_000,
+            'paid_at_date' => now()->addDay()->toDateString(),
         ])->assertStatus(422)
             ->assertJsonValidationErrors('paid_at_date');
 
@@ -178,13 +178,13 @@ class BillingPaymentPeriodTest extends TestCase
 
         $customer = $this->makeCustomer();
         $bill = $this->makeBill($customer, [
-            'billing_period_year'  => 2026,
+            'billing_period_year' => 2026,
             'billing_period_month' => 7,
         ]);
 
         $this->postJson("/api/monthly-bills/{$bill->id}/pay", [
             'payment_method' => 'cash',
-            'amount_paid'    => 65_000,
+            'amount_paid' => 65_000,
         ])->assertStatus(200)->assertJson(['success' => true]);
 
         $ket = Transaction::where('reverence_type', 'bill_payment')->pluck('keterangan_transaksi');
@@ -200,15 +200,15 @@ class BillingPaymentPeriodTest extends TestCase
 
         $customer = $this->makeCustomer();
         $bill = $this->makeBill($customer, [
-            'billing_period_year'  => 2026,
+            'billing_period_year' => 2026,
             'billing_period_month' => 8,
-            'penalty_amount'       => 10_000,
-            'total_amount'         => 75_000,
+            'penalty_amount' => 10_000,
+            'total_amount' => 75_000,
         ]);
 
         $this->postJson("/api/monthly-bills/{$bill->id}/pay", [
             'payment_method' => 'transfer',
-            'amount_paid'    => 75_000,
+            'amount_paid' => 75_000,
         ])->assertStatus(200)->assertJson(['success' => true]);
 
         $trx = Transaction::where('reverence_type', 'bill_payment')->get();
@@ -227,15 +227,15 @@ class BillingPaymentPeriodTest extends TestCase
 
         $customer = $this->makeCustomer();
         $bill = $this->makeBill($customer, [
-            'billing_period_year'  => 2026,
+            'billing_period_year' => 2026,
             'billing_period_month' => 6,
-            'penalty_amount'       => 10_000,
-            'total_amount'         => 75_000,
+            'penalty_amount' => 10_000,
+            'total_amount' => 75_000,
         ]);
 
         $this->postJson("/api/monthly-bills/{$bill->id}/pay", [
             'payment_method' => 'cash',
-            'amount_paid'    => 75_000,
+            'amount_paid' => 75_000,
         ])->assertStatus(200)->assertJson(['success' => true]);
 
         $denda = Transaction::where('reverence_type', 'bill_payment')
@@ -257,10 +257,10 @@ class BillingPaymentPeriodTest extends TestCase
 
         $customer = $this->makeCustomer();
         $bill = $this->makeBill($customer, [
-            'billing_period_year'  => 2026,
+            'billing_period_year' => 2026,
             'billing_period_month' => 5,
-            'penalty_amount'       => 10_000,
-            'total_amount'         => 75_000,
+            'penalty_amount' => 10_000,
+            'total_amount' => 75_000,
         ]);
 
         // Simulasikan hasil `billing:generate-overdue-transactions`: tagihan ini
@@ -278,7 +278,7 @@ class BillingPaymentPeriodTest extends TestCase
 
         $this->postJson("/api/monthly-bills/{$bill->id}/pay", [
             'payment_method' => 'cash',
-            'amount_paid'    => 75_000,
+            'amount_paid' => 75_000,
         ])->assertStatus(200);
 
         // Tunggakan: abodemen + pemakaian menutup piutang (1.1.03.01), denda ke 4.1.01.04
@@ -316,12 +316,12 @@ class BillingPaymentPeriodTest extends TestCase
 
         $customer = $this->makeCustomer();
         $bill = $this->makeBill($customer, [
-            'billing_period_year'  => 2026,
+            'billing_period_year' => 2026,
             'billing_period_month' => 5,
-            'penalty_amount'       => 0,   // TIDAK menunggakan
-            'abodemen'             => 15_000,
-            'usage_charge'         => 50_000,
-            'total_amount'         => 65_000,
+            'penalty_amount' => 0,   // TIDAK menunggakan
+            'abodemen' => 15_000,
+            'usage_charge' => 50_000,
+            'total_amount' => 65_000,
         ]);
 
         // Piutang sudah tercatat saat generate tunggakan.
@@ -330,7 +330,7 @@ class BillingPaymentPeriodTest extends TestCase
 
         $this->postJson("/api/monthly-bills/{$bill->id}/pay", [
             'payment_method' => 'cash',
-            'amount_paid'    => 65_000,
+            'amount_paid' => 65_000,
         ])->assertStatus(200)->assertJson(['success' => true]);
 
         $kredit = fn (string $prefix) => Transaction::where('reverence_type', 'bill_payment')
@@ -358,12 +358,12 @@ class BillingPaymentPeriodTest extends TestCase
         $customer = $this->makeCustomer();
         $bill = $this->makeBill($customer, [
             'penalty_amount' => 0,
-            'total_amount'   => 65_000,
+            'total_amount' => 65_000,
         ]);
 
         $this->postJson("/api/monthly-bills/{$bill->id}/pay", [
             'payment_method' => 'cash',
-            'amount_paid'    => 65_000,
+            'amount_paid' => 65_000,
         ])->assertStatus(200)->assertJson(['success' => true]);
 
         $kredit = fn (string $prefix) => Transaction::where('reverence_type', 'bill_payment')
@@ -391,15 +391,15 @@ class BillingPaymentPeriodTest extends TestCase
 
         $customer = $this->makeCustomer();
         $this->makeBill($customer, [
-            'billing_period_year'  => 2026,
+            'billing_period_year' => 2026,
             'billing_period_month' => (int) now()->month,
-            'usage_m3'             => 0,
-            'usage_charge'         => 0,
-            'abodemen'             => 0,
-            'penalty_amount'       => 0,
-            'total_amount'         => 0,
-            'status'               => 'paid',   // seperti hasil generator
-            'due_date'             => now()->addDays(5)->toDateString(),
+            'usage_m3' => 0,
+            'usage_charge' => 0,
+            'abodemen' => 0,
+            'penalty_amount' => 0,
+            'total_amount' => 0,
+            'status' => 'paid',   // seperti hasil generator
+            'due_date' => now()->addDays(5)->toDateString(),
         ]);
 
         $res = $this->getJson('/api/monthly-bills/usage?month='.now()->month.'&year='.now()->year)
@@ -409,6 +409,39 @@ class BillingPaymentPeriodTest extends TestCase
 
         $this->assertNotNull($row, 'Baris pelanggan harus ditemukan.');
         $this->assertSame('PAID', $row['status'], 'Tagihan Rp 0 harus tampil PAID, bukan UNPAID.');
+    }
+
+    /**
+     * API tanggal harus mengirim tanggal saja (`Y-m-d`). Serialisasi Carbon
+     * biasa menggeser tengah malam WIB menjadi hari sebelumnya dalam UTC,
+     * sehingga frontend menampilkan jatuh tempo satu hari lebih awal.
+     */
+    #[Test]
+    public function due_date_diserialisasi_sebagai_tanggal_saja(): void
+    {
+        Sanctum::actingAs($this->admin, ['*'], 'sanctum');
+
+        $customer = $this->makeCustomer();
+        $bill = $this->makeBill($customer, [
+            'billing_period_year' => (int) now()->year,
+            'billing_period_month' => (int) now()->month,
+            'due_date' => '2026-12-10',
+        ]);
+
+        $this->assertSame(
+            '2026-12-10',
+            $bill->toArray()['due_date'],
+            'Serialisasi model tidak boleh menggeser tanggal jatuh tempo.'
+        );
+
+        $row = collect(
+            $this->getJson('/api/monthly-bills/usage?month='.now()->month.'&year='.now()->year)
+                ->assertOk()
+                ->json('data')
+        )->firstWhere('customer_code', 'PDAM-TEST-00001');
+
+        $this->assertNotNull($row, 'Baris pemakaian harus ditemukan.');
+        $this->assertSame('2026-12-10', $row['due_date']);
     }
 
     /**
@@ -424,9 +457,9 @@ class BillingPaymentPeriodTest extends TestCase
         $customer = $this->makeCustomer();
         $bill = $this->makeBill($customer, [
             'usage_charge' => 0,
-            'abodemen'     => 0,
+            'abodemen' => 0,
             'total_amount' => 0,
-            'status'       => 'paid',
+            'status' => 'paid',
         ]);
 
         $this->deleteJson("/api/monthly-bills/{$bill->id}")
@@ -449,13 +482,13 @@ class BillingPaymentPeriodTest extends TestCase
 
         $bill = $this->makeBill($customer, [
             'billing_period_month' => 8,
-            'penalty_amount'       => 10_000,
-            'total_amount'         => 75_000,
+            'penalty_amount' => 10_000,
+            'total_amount' => 75_000,
         ]);
 
         $this->postJson("/api/monthly-bills/{$bill->id}/pay", [
             'payment_method' => 'cash',
-            'amount_paid'    => 75_000,
+            'amount_paid' => 75_000,
         ])->assertStatus(200);
 
         $denda = Transaction::where('reverence_type', 'bill_payment')
@@ -478,7 +511,7 @@ class BillingPaymentPeriodTest extends TestCase
 
         $this->postJson("/api/monthly-bills/{$bill->id}/pay", [
             'payment_method' => 'cash',
-            'amount_paid'    => 65_000,
+            'amount_paid' => 65_000,
         ])->assertStatus(200);
 
         $ket = Transaction::where('reverence_type', 'bill_payment')->pluck('keterangan_transaksi');

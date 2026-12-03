@@ -277,7 +277,7 @@ const customer = computed(() => {
     noInduk: found.id || 'Tidak tersedia',
     nik: found.nik || 'Tidak tersedia',
     phone: found.phone || 'Tidak tersedia',
-    abodemen: found.rawData?.package?.installation_fee || '0',
+    abodemen: found.rawData?.package?.monthly_abodemen ?? '0',
     tglOrder: found.orderDate || found.createdAt || 'Belum tercatat',
     paket: found.type || 'Belum ada paket',
     kodeInstalasi: found.id || 'Tidak tersedia',

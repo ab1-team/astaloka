@@ -17,20 +17,20 @@ class InstallationTicketTest extends TestCase
     private function createUser(string $role): User
     {
         return User::create([
-            'name'     => 'Test User',
-            'email'    => $role . '@pdam.test',
+            'name' => 'Test User',
+            'email' => $role.'@pdam.test',
             'password' => Hash::make('password'),
-            'role'     => $role,
+            'role' => $role,
         ]);
     }
 
     private function createPackage(): InstallationPackage
     {
         return InstallationPackage::create([
-            'name'             => 'Paket Test',
+            'name' => 'Paket Test',
             'installation_fee' => 1_500_000,
             'monthly_abodemen' => 15_000,
-            'late_penalty'     => 10_000,
+            'late_penalty' => 10_000,
         ]);
     }
 
@@ -41,19 +41,19 @@ class InstallationTicketTest extends TestCase
         $package = $this->createPackage();
 
         $response = $this->postJson('/api/installation-tickets', [
-            'package_id'     => $package->id,
+            'package_id' => $package->id,
             'applicant_name' => 'Budi Santoso',
-            'nik'            => '3300000000000001',
-            'address'        => 'Jl. Test No. 1',
-            'lat'            => -7.797068,
-            'lng'            => 110.370529,
+            'nik' => '3300000000000001',
+            'address' => 'Jl. Test No. 1',
+            'lat' => -7.797068,
+            'lng' => 110.370529,
         ]);
 
         $response->assertStatus(201)
-                 ->assertJson([
-                     'success' => true,
-                     'data'    => ['status' => 'draft'],
-                 ]);
+            ->assertJson([
+                'success' => true,
+                'data' => ['status' => 'draft'],
+            ]);
     }
 
     #[Test]
@@ -64,7 +64,39 @@ class InstallationTicketTest extends TestCase
         $response = $this->getJson('/api/installation-tickets');
 
         $response->assertStatus(200)
-                 ->assertJson(['success' => true]);
+            ->assertJson(['success' => true]);
+    }
+
+    /**
+     * Halaman permohonan/pasang baru membaca tarif dari relasi `package`.
+     * Daftar `all=1` sengaja memakai relasi ringan, jadi kolom moneter harus
+     * ikut dipilih; tanpa itu halaman menampilkan abodemen Rp 0.
+     */
+    #[Test]
+    public function daftar_all_memuat_tarif_paket_untuk_halaman_permohonan(): void
+    {
+        Sanctum::actingAs($this->createUser('admin'), ['*']);
+        $package = $this->createPackage();
+
+        $ticketId = $this->postJson('/api/installation-tickets', [
+            'package_id' => $package->id,
+            'applicant_name' => 'Budi Santoso',
+            'nik' => '3300000000000010',
+            'address' => 'Jl. Test No. 10',
+            'lat' => -7.797068,
+            'lng' => 110.370529,
+        ])->json('data.id');
+
+        $response = $this->getJson('/api/installation-tickets?all=1')
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        $row = collect($response->json('data'))->firstWhere('id', $ticketId);
+
+        $this->assertNotNull($row, 'Tiket harus ada pada daftar all=1.');
+        $this->assertEqualsWithDelta(1_500_000, (float) $row['package']['installation_fee'], 0.001);
+        $this->assertEqualsWithDelta(15_000, (float) $row['package']['monthly_abodemen'], 0.001);
+        $this->assertEqualsWithDelta(10_000, (float) $row['package']['late_penalty'], 0.001);
     }
 
     #[Test]
@@ -74,12 +106,12 @@ class InstallationTicketTest extends TestCase
         $package = $this->createPackage();
 
         $tiket = $this->postJson('/api/installation-tickets', [
-            'package_id'     => $package->id,
+            'package_id' => $package->id,
             'applicant_name' => 'Siti Rahayu',
-            'nik'            => '3300000000000002',
-            'address'        => 'Jl. Test No. 2',
-            'lat'            => -7.797068,
-            'lng'            => 110.370529,
+            'nik' => '3300000000000002',
+            'address' => 'Jl. Test No. 2',
+            'lat' => -7.797068,
+            'lng' => 110.370529,
         ]);
 
         $ticketId = $tiket->json('data.id');
@@ -88,7 +120,7 @@ class InstallationTicketTest extends TestCase
         $this->patchJson("/api/installation-tickets/{$ticketId}/transition", [
             'status' => 'pending',
         ])->assertStatus(200)
-          ->assertJson(['success' => true, 'data' => ['status' => 'pending']]);
+            ->assertJson(['success' => true, 'data' => ['status' => 'pending']]);
 
         // pending -> surveyed (transisi valid)
         $response = $this->patchJson("/api/installation-tickets/{$ticketId}/transition", [
@@ -96,10 +128,10 @@ class InstallationTicketTest extends TestCase
         ]);
 
         $response->assertStatus(200)
-                 ->assertJson([
-                     'success' => true,
-                     'data'    => ['status' => 'surveyed'],
-                 ]);
+            ->assertJson([
+                'success' => true,
+                'data' => ['status' => 'surveyed'],
+            ]);
     }
 
     #[Test]
@@ -109,12 +141,12 @@ class InstallationTicketTest extends TestCase
         $package = $this->createPackage();
 
         $tiket = $this->postJson('/api/installation-tickets', [
-            'package_id'     => $package->id,
+            'package_id' => $package->id,
             'applicant_name' => 'Eko Prasetyo',
-            'nik'            => '3300000000000003',
-            'address'        => 'Jl. Test No. 3',
-            'lat'            => -7.797068,
-            'lng'            => 110.370529,
+            'nik' => '3300000000000003',
+            'address' => 'Jl. Test No. 3',
+            'lat' => -7.797068,
+            'lng' => 110.370529,
         ]);
 
         $ticketId = $tiket->json('data.id');
@@ -155,12 +187,12 @@ class InstallationTicketTest extends TestCase
         // Tiket baru dibuat berstatus `draft` (lihat store()), yaitu masih
         // pekerjaan awal admin dan di luar kewenangan teknisi.
         $draft = $this->postJson('/api/installation-tickets', [
-            'package_id'     => $package->id,
+            'package_id' => $package->id,
             'applicant_name' => 'Tiwik Teknisi',
-            'nik'            => '3300000000000099',
-            'address'        => 'Jl. Uji Coba No. 9',
-            'lat'            => -7.797068,
-            'lng'            => 110.370529,
+            'nik' => '3300000000000099',
+            'address' => 'Jl. Uji Coba No. 9',
+            'lat' => -7.797068,
+            'lng' => 110.370529,
         ])->json('data.id');
 
         $this->assertNotNull($draft, 'Tiket admin gagal dibuat.');

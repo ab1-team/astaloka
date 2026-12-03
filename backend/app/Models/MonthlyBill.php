@@ -19,7 +19,10 @@ class MonthlyBill extends Model
      * pada string dan melempar Error 500.
      */
     protected $casts = [
-        'due_date' => 'date',
+        // Format Y-m-d membuat serialisasi JSON tidak bergeser ke UTC
+        // (mis. tanggal 10 menjadi "09T17:00:00Z" di zona WIB). Nilai
+        // Carbon tetap tersedia untuk perbandingan dan formatting.
+        'due_date' => 'date:Y-m-d',
     ];
 
     protected $fillable = [

@@ -154,8 +154,19 @@
               margin-bottom: 20px;
             "
           >
+            <img
+              v-if="logoUrl"
+              :src="logoUrl"
+              alt="Logo"
+              style="height: 48px; object-fit: contain; margin-bottom: 8px"
+            />
             <h2 style="margin: 0; font-size: 18px">KUITANSI PEMBAYARAN</h2>
-            <p style="margin: 4px 0 0; font-size: 12px; color: #666">ASTALOKA - Layanan Publik</p>
+            <p style="margin: 4px 0 0; font-size: 12px; color: #666">
+              {{ namaLembaga || 'ASTALOKA - Layanan Publik' }}
+            </p>
+            <p v-if="alamat" style="margin: 2px 0 0; font-size: 11px; color: #888">
+              {{ alamat }}
+            </p>
           </div>
 
           <table style="width: 100%; font-size: 13px; margin-bottom: 20px">
@@ -177,7 +188,7 @@
                 <td style="padding: 4px 0">: {{ printBill.customerName }}</td>
               </tr>
               <tr>
-                <td style="padding: 4px 0; color: #666">ID Pelanggan</td>
+                <td style="padding: 4px 0; color: #666">No. Pelanggan</td>
                 <td style="padding: 4px 0">: {{ printBill.customerId }}</td>
               </tr>
               <tr>
@@ -254,6 +265,7 @@
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useBillingStore } from '@/stores/billingStore'
 import { formatRupiah } from '@/composables/useFormatCurrency'
+import { useIdentitasLembaga } from '@/composables/useIdentitasLembaga'
 import { MySwal } from '@/utils/swal.js'
 
 const props = defineProps({
@@ -264,6 +276,7 @@ const props = defineProps({
 })
 
 const billingStore = useBillingStore()
+const { namaLembaga, alamat, logoUrl } = useIdentitasLembaga()
 const printArea = ref(null)
 const printBill = ref(null)
 

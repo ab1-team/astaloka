@@ -1445,24 +1445,25 @@ input[type='text'] {
   opacity: 0;
 }
 
-/* ---- SweetAlert2 always above modal package ----
-   Modal package pakai z-[3000], Swal default z-index = 1060,
-   jadi kita override container Swal supaya konfirmasi tampil di depan.
+/* ---- SweetAlert2 always above application modals ----
+   Modal aplikasi memakai z-[9999] (mis. edit pemakaian dan reset meter),
+   sedangkan Swal default z-index = 1060. Tanpa override ini tombol
+   konfirmasi Swal tertutup overlay modal dan tidak bisa diklik.
    Pakai selector langsung + !important supaya menang dari
    `div:where(.swal2-container)` bawaan SweetAlert2. */
 div.swal2-container,
 .swal2-container.swal-container-front,
 .swal-container-front {
-  z-index: 4000 !important;
+  z-index: 10050 !important;
 }
 
 div.swal2-container.swal2-fade {
-  z-index: 4000 !important;
+  z-index: 10050 !important;
 }
 
-/* Backdrop juga harus di atas modal */
+/* Backdrop juga harus di atas modal aplikasi */
 .swal2-backdrop-show {
-  z-index: 3999 !important;
+  z-index: 10049 !important;
 }
 
 /* ============================================================

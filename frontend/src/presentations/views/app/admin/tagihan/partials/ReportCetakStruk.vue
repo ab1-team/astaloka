@@ -10,7 +10,7 @@
               ><span>{{ (payload?.cater || '-').toString().toUpperCase() }}</span>
             </div>
             <div>
-              <span class="lbl-meta">NO URUT</span><span>:</span
+              <span class="lbl-meta">NO INDUK</span><span>:</span
               ><span>{{ item.customer.noUrut || '-' }}</span>
             </div>
             <div>
@@ -19,13 +19,13 @@
           </div>
 
           <div class="header-center">
-            <img class="logo-l" src="/logo2.png" alt="Logo Unit Pengelolaan Air" />
+            <img v-if="logoLeft" class="logo-l" :src="logoLeft" :alt="`Logo ${namaLembaga}`" />
             <div class="t">
               <div class="tm">STRUK TAGIHAN PEMAKAIAN</div>
-              <div class="tm">BADAN USAHA MILIK DESA (BUMDes)</div>
-              <div class="tm">UNIT LAYANAN</div>
+              <div class="tm">{{ namaLembaga }}</div>
+              <div v-if="alamat" class="tm tm-address">{{ alamat }}</div>
             </div>
-            <img class="logo-r" src="/logo1.png" alt="Logo BUMDes Bangun Kencana" />
+            <img v-if="logoRight" class="logo-r" :src="logoRight" alt="Logo unit layanan" />
           </div>
         </div>
 
@@ -79,7 +79,7 @@
             </div>
           </div>
           <div class="ttd">
-            <div>{{ tempat }}, {{ tanggalCetak }}</div>
+            <div>{{ tempat ? `${tempat}, ` : '' }}{{ tanggalCetak }}</div>
             <div class="sp">{{ payload?.bendahara?.nama_jabatan || 'Bendahara' }}</div>
             <!--
               Gambar tanda tangan bendahara.
@@ -88,25 +88,34 @@
               mencetaknya saat Ctrl+P tanpa perlu centang "Background graphics"
               (pola yang sama dipakai logo kop struk, lihat .logo-l/.logo-r).
             -->
-            <img class="ttd-img" src="/ttdbendahara.png" alt="Tanda tangan Bendahara" />
+            <img v-if="ttdImage" class="ttd-img" :src="ttdImage" alt="Tanda tangan Bendahara" />
             <div class="nb">{{ payload?.bendahara?.name || '_________________' }}</div>
           </div>
         </div>
 
         <!-- BAGIAN BAWAH: TRANSFER & CATATAN -->
-        <div class="bottom-section">
-          <div class="rek">
+        <div class="bottom-section" :class="{ 'no-rek': !bankAccount }">
+          <div v-if="bankAccount" class="rek">
             <div class="rt">Pembayaran Via Transfer:</div>
-            <div class="rek-bold">BRI No Rekening:</div>
-            <div class="nr">0153-01-001906-56-9</div>
-            <div class="an">a/n. BUMDES BANGUN KENCANA MULO</div>
+            <div class="rek-bold">{{ bankName }} No Rekening:</div>
+            <div class="nr">{{ bankAccount }}</div>
+            <div class="an">a/n. {{ bankHolder }}</div>
           </div>
 
           <div class="cat">
-            Seluruh pelanggan "Tirto Mulo" wajib mematuhi segala ketentuan manajemen pengelolaan
-            oleh BUMDes BANGUN KENCANA MULO, sesuai dengan Peraturan Desa Mulo Nomor 3 Tahun
-            2018.<br />
-            Keluhan pelanggan bisa WA Nomor 0882-1673-8479 (Iswanto) 0878-0484-5880 (Nurli).<br />
+            <template v-if="isLegacyMulo">
+              Seluruh pelanggan "Tirto Mulo" wajib mematuhi segala ketentuan manajemen pengelolaan
+              oleh BUMDes BANGUN KENCANA MULO, sesuai dengan Peraturan Desa Mulo Nomor 3 Tahun
+              2018.<br />
+              Keluhan pelanggan bisa WA Nomor 0882-1673-8479 (Iswanto) 0878-0484-5880 (Nurli).<br />
+            </template>
+            <template v-else>
+              Seluruh pelanggan {{ namaLembaga }} wajib mematuhi segala ketentuan pengelolaan yang
+              berlaku.<br />
+              <template v-if="telepon">
+                Keluhan pelanggan bisa hubungi {{ telepon }}.<br />
+              </template>
+            </template>
             NB. Terlambat 2 bulan akan diterbitkan Surat Peringatan, Terlambat 3 bulan akan
             diterbitkan Surat Pemutusan Sementara.
           </div>
@@ -119,6 +128,7 @@
 <script setup>
 import { computed } from 'vue'
 import BaseReportLayout from '@/presentations/views/app/admin/pelaporan/layouts/BaseReportLayout.vue'
+import { storageLogoUrl } from '@/utils/storage'
 
 const props = defineProps({
   payload: { type: Object, default: () => ({}) },
@@ -126,6 +136,42 @@ const props = defineProps({
 })
 
 const lembaga = computed(() => props.payload?.lembaga || {})
+
+const namaLembaga = computed(() => lembaga.value?.nama || lembaga.value?.nama_lembaga || 'ASTALOKA')
+const alamat = computed(() => lembaga.value?.alamat || '')
+const telepon = computed(() => lembaga.value?.telepon || '')
+
+/**
+ * Identitas lama Pamsides. Dipakai HANYA untuk fallback data yang memang
+ * belum diisi (logo, rekening, dan catatan khas Mulo), supaya penerapan
+ * multi-tenant tidak menghapus jejak dokumen lama.
+ */
+const isLegacyMulo = computed(() =>
+  /tirto\s*mulo|bangun\s*kencana|\bmulo\b/i.test(`${namaLembaga.value} ${alamat.value}`),
+)
+
+const logoUrl = computed(() => storageLogoUrl(lembaga.value?.logo))
+const logoLeft = computed(() => logoUrl.value || (isLegacyMulo.value ? '/logo2.png' : ''))
+const logoRight = computed(() => (isLegacyMulo.value ? '/logo1.png' : ''))
+
+const bankName = computed(() => lembaga.value?.bank_name || (isLegacyMulo.value ? 'BRI' : ''))
+const bankAccount = computed(
+  () => lembaga.value?.bank_account || (isLegacyMulo.value ? '0153-01-001906-56-9' : ''),
+)
+const bankHolder = computed(
+  () =>
+    lembaga.value?.bank_holder ||
+    (isLegacyMulo.value ? 'BUMDES BANGUN KENCANA MULO' : namaLembaga.value),
+)
+
+// Tanda tangan gambar hanya dipakai untuk dokumen lama Pamsides atau bila
+// backend kelak mengirim URL tanda tangan eksplisit. Tenant baru tidak
+// boleh mencetak tanda tangan milik lembaga lain.
+const ttdImage = computed(() => {
+  if (props.payload?.bendahara?.ttd_url) return props.payload.bendahara.ttd_url
+  if (props.payload?.lembaga?.ttd_url) return props.payload.lembaga.ttd_url
+  return isLegacyMulo.value && props.payload?.bendahara ? '/ttdbendahara.png' : ''
+})
 
 const buildRincian = (c) => {
   const tagihan = Number(c.tagihan || 0)
@@ -157,9 +203,10 @@ const periodeText = computed(() => {
 const rupiah = (val) =>
   Number(val || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-// Bisa dioverride lewat payload.lembaga.tempat. Fallback lama dipertahankan
-// supaya struk lokasi yang belum mengisi identitas tidak berubah.
-const tempat = computed(() => props.payload?.lembaga?.tempat || 'Mulo')
+// Bisa dioverride lewat payload.lembaga.tempat. Fallback lama hanya dipakai
+// untuk identitas Pamsides; tenant baru tanpa lokasi tidak menampilkan
+// nama tempat yang salah.
+const tempat = computed(() => props.payload?.lembaga?.tempat || (isLegacyMulo.value ? 'Mulo' : ''))
 
 const bulanId = [
   'Januari',
@@ -322,6 +369,12 @@ const bilang = (val) => {
   text-transform: uppercase;
   line-height: 1;
   color: #353535;
+}
+.tm-address {
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1.2;
+  margin-top: 2px;
 }
 
 /* Table */
