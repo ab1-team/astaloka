@@ -582,6 +582,9 @@ class InstallationTicketController extends Controller
                             [
                                 'name' => $targetTicket->applicant_name,
                                 'password' => Hash::make('password'),
+                                // Akun otomatis memakai password bawaan
+                                // 'password'; wajib diganti saat login pertama.
+                                'must_change_password' => true,
                                 'role' => 'pelanggan',
                             ]
                         );
@@ -719,6 +722,9 @@ class InstallationTicketController extends Controller
                         [
                             'name' => $installationTicket->applicant_name,
                             'password' => Hash::make('password'),
+                            // Sama seperti jalur registrasi: akun pelanggan
+                            // otomatis harus mengganti password bawaan.
+                            'must_change_password' => true,
                             'role' => 'pelanggan',
                         ]
                     );

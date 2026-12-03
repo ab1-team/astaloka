@@ -96,6 +96,7 @@ class ImportLegacyUsersCommand extends Command
                         'id' => $newId,
                         'name' => $name,
                         'password' => $password['hash'],
+                        'must_change_password' => $password['must_change'],
                         'role' => $role,
                         'jabatan_id' => (int) ($row->jabatan ?? 0) ?: null,
                     ]
@@ -156,22 +157,40 @@ class ImportLegacyUsersCommand extends Command
 
     /**
      * Resolve password dari hash legacy.
-     * Return ['hash' => bcrypt, 'mode' => 'bcrypt-legacy' | 'plain-legacy' | 'placeholder'].
+     * Return ['hash' => bcrypt, 'mode' => ..., 'must_change' => bool].
      * bcrypt-legacy: pakai hash langsung (format $2y$ atau $2b$)
      * plain-legacy : hash MD5/non-bcrypt → bcrypt ulang pakai password plain (placeholder)
      * placeholder  : hash kosong/null → bcrypt "password" (default, harus reset)
+     *
+     * Hanya bcrypt legacy yang password aslinya benar-benar dipertahankan.
+     * Dua jalur placeholder memakai password yang sama untuk semua akun
+     * ("password"), jadi akun-akun itu WAJIB mengganti password saat login
+     * pertama. Tanpa flag ini, password bawaan yang diketahui publik tetap
+     * bisa dipakai tanpa pernah dipaksa berubah.
      */
     private function resolvePassword(?string $legacyHash): array
     {
         if (! $legacyHash || trim($legacyHash) === '') {
-            return ['hash' => Hash::make('password'), 'mode' => 'placeholder'];
+            return [
+                'hash' => Hash::make('password'),
+                'mode' => 'placeholder',
+                'must_change' => true,
+            ];
         }
         if (preg_match('/^\$2[aby]\$/', $legacyHash)) {
             // bcrypt legacy → pakai langsung (kompatibel dengan Laravel)
-            return ['hash' => $legacyHash, 'mode' => 'bcrypt-legacy'];
+            return [
+                'hash' => $legacyHash,
+                'mode' => 'bcrypt-legacy',
+                'must_change' => false,
+            ];
         }
 
         // Plain / md5 / sha1 → hash ulang sebagai placeholder, wajib reset nanti
-        return ['hash' => Hash::make('password'), 'mode' => 'plain-legacy(was:'.substr($legacyHash, 0, 8).'...)'];
+        return [
+            'hash' => Hash::make('password'),
+            'mode' => 'plain-legacy(was:'.substr($legacyHash, 0, 8).'...)',
+            'must_change' => true,
+        ];
     }
 }

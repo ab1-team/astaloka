@@ -73,6 +73,7 @@ class MeterReadingController extends Controller
         $request->validate([
             'month' => 'required|integer|between:1,12',
             'year' => 'required|integer|min:2000',
+            'user_id' => 'nullable|integer|exists:users,id',
         ]);
 
         $bulan = $request->month;
@@ -101,7 +102,7 @@ class MeterReadingController extends Controller
             // pencatatan meter. (MonthlyBillController::usage() sudah pakai
             // daftar status yang sama -- disamakan di sini.)
             ->whereHas('ticket', function ($query) {
-                $query->whereIn('status', ['surveyed', 'unpaid', 'processing', 'completed', 'suspended']);
+                $query->whereIn('status', ['pending', 'surveyed', 'unpaid', 'processing', 'completed', 'suspended']);
             })
             ->where(function ($query) use ($bulan, $tahun) {
                 // Belum ada bacaan meter periode ini.
@@ -123,6 +124,27 @@ class MeterReadingController extends Controller
                         });
                     });
             });
+
+        // Filter TEKNISI dari halaman "Data Pemakaian Air" (admin memilih
+        // teknisi di kotak filter, lalu menekan "Input Pemakaian").
+        //
+        // Tanpa filter ini, daftar pencatatan menampilkan SEMUA pelanggan yang
+        // belum dicatat meter — termasuk milik teknisi lain. Admin pun jadi
+        // bisa salah memilih pelanggan: kelihatannya milik teknisi yang
+        // dipilih, padahal tiketnya dipegang teknisi lain. Setelah disimpan,
+        // redirect membawa `ticket.user_id` pelanggan itu, sehingga filter
+        // di halaman daftar berubah ke teknisi yang berbeda dari yang
+        // dipilih.
+        //
+        // Sumber kebenaran: `installation_tickets.user_id` = teknisi yang
+        // menangani pelanggan (sama dengan scoping di `MonthlyBillController`).
+        $requestedUserId = $request->get('user_id');
+
+        if ($requestedUserId) {
+            $customers->whereHas('ticket', function ($t) use ($requestedUserId) {
+                $t->where('user_id', $requestedUserId);
+            });
+        }
 
         // Least-privilege: teknisi hanya ditagih pelanggan di WILAYAHNYA —
         // pelanggan yang tiketnya ia tangani (`installation_tickets.user_id`).

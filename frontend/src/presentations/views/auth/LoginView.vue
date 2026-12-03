@@ -295,6 +295,17 @@ const handleLogin = async () => {
       localStorage.setItem('auth_expires_at', expireTime.toString())
       uiStore.setUserData(res.data.user)
       uiStore.setUserRole(res.data.user.role)
+      /*
+       * Flag wajib ganti password ikut respons login. Disimpan di store +
+       * localStorage agar router guard bisa mengunci navigasi tanpa
+       * menunggu request pertama yang dibalas 403.
+       *
+       * Penanda `must_change_password_checked` diisi token yang baru saja
+       * terbit: sumbernya sudah respons login, jadi guard tidak perlu
+       * memanggil GET /me sekali lagi untuk sesi ini.
+       */
+      uiStore.setMustChangePassword(res.data.must_change_password === true)
+      localStorage.setItem('must_change_password_checked', res.data.token)
 
       /*
        * Slug lokasi disimpan agar request berikutnya bisa membawa
@@ -322,8 +333,12 @@ const handleLogin = async () => {
         },
       })
 
-      // Pindah ke dashboard dulu supaya user langsung melihat hasil login.
-      const redirectRoute = getDashboardRoute(res.data.user.role)
+      // Akun dengan password bawaan langsung diarahkan ke profil, tempat
+      // modal ganti password otomatis terbuka dan navigasi lain dikunci.
+      const redirectRoute =
+        res.data.must_change_password === true
+          ? { name: 'profil' }
+          : getDashboardRoute(res.data.user.role)
       router.push(redirectRoute)
 
       /*

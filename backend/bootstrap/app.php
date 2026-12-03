@@ -4,6 +4,7 @@ use App\Http\Middleware\BladeLiveReload;
 use App\Http\Middleware\CheckRole;
 use App\Http\Middleware\EnforceInvoiceStatus;
 use App\Http\Middleware\EnforceMenuAccess;
+use App\Http\Middleware\EnforcePasswordChange;
 use App\Http\Middleware\EnsureSuperadmin;
 use App\Http\Middleware\ResolveTenant;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
@@ -128,6 +129,17 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->api(append: [EnforceMenuAccess::class]);
 
         /*
+         * EnforcePasswordChange menutup seluruh endpoint ter-auth kecuali
+         * logout, GET /me, PUT /me/password, dan refresh token.
+         *
+         * Ditempel di grup `api` dengan alasan yang sama seperti dua
+         * middleware di atas: tidak boleh ada grup route yang terlewat.
+         * Middleware ini butuh `$request->user()`, jadi priority list
+         * menaruhnya setelah auth.
+         */
+        $middleware->api(append: [EnforcePasswordChange::class]);
+
+        /*
          * Live reload Blade -- development only.
          *
          * Ditempel di grup `web`, bukan per-route, karena halaman yang perlu
@@ -217,6 +229,17 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToPriorityList(
             AuthenticatesRequests::class,
             EnforceMenuAccess::class,
+        );
+
+        /*
+         * EnforcePasswordChange juga harus setelah auth. Dengan disisipkan
+         * tepat setelah auth, request yang wajib ganti password mendapat
+         * respons 403 yang jelas sebelum middleware menu/tagihan sempat
+         * menolak dengan pesan yang tidak relevan.
+         */
+        $middleware->appendToPriorityList(
+            AuthenticatesRequests::class,
+            EnforcePasswordChange::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {

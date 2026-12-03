@@ -404,12 +404,18 @@ const getMonthNumber = (m) => {
 const fetchData = async () => {
   try {
     isLoading.value = true
-    const { month, year, bulan, tahun } = router.currentRoute.value.query
+    const { month, year, bulan, tahun, teknisi } = router.currentRoute.value.query
 
     const monthVal = getMonthNumber(month || bulan)
     const yearVal = parseInt(year || tahun) || new Date().getFullYear()
 
-    const res = await meterService.getPendingReadings({ month: monthVal, year: yearVal })
+    // Admin memilih teknisi di Data Pemakaian Air; query `teknisi` sudah
+    // dibawa ke halaman ini. Teruskan sebagai `user_id` supaya daftar yang
+    // dimuat memang milik teknisi itu, bukan seluruh pelanggan.
+    const params = { month: monthVal, year: yearVal }
+    if (teknisi) params.user_id = teknisi
+
+    const res = await meterService.getPendingReadings(params)
     if (res.data) {
       // Map data backend ke format tabel jika perlu
       customers.value = res.data.map((item) => {

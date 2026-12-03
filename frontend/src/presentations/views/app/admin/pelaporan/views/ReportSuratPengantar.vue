@@ -4,7 +4,9 @@
       <tr>
         <td width="15%">Nomor</td>
         <td width="45%">: ______________________</td>
-        <td width="40%" align="right">Tirto Mulo {{ payload?.sub_judul || tanggalSurat }}</td>
+        <td width="40%" align="right">
+          {{ payload?.lembaga?.tempat || 'Tirto Mulo' }} {{ payload?.sub_judul || tanggalSurat }}
+        </td>
       </tr>
       <tr>
         <td>Lampiran</td>

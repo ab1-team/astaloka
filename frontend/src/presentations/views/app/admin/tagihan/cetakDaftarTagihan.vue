@@ -100,6 +100,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import ReportView from '@/presentations/views/app/admin/tagihan/partials/ReportCetakDaftarTagihan.vue'
 import { usePemakaianAir } from '@/composables/usePemakaianAir'
+import { ensureIdentitas } from '@/composables/useIdentitasLembaga'
 import { usePdfPreview, THUMB_RENDER_BUFFER } from '@/composables/usePdfPreview'
 import { useSettingsStore } from '@/stores/settingsStore.js'
 import { PER_PAGE_ROWS, FIRST_PAGE_ROWS } from '@/utils/reportConfig'
@@ -281,11 +282,32 @@ const buildPages = () => {
   }))
 }
 
-const defaultLembaga = () => ({
+const identitasLembaga = ref({
   nama: '"TIRTO MULO" BUMDes BANGUN KENCANA',
   alamat: 'KALURAHAN MULO KAPANEWON WONOSARI',
   alamat_kab: 'KABUPATEN GUNUNGKIDUL',
+  telepon: '',
+  email: '',
+  logo: null,
 })
+
+/**
+ * Identitas lokasi dari settings, dengan fallback lama supaya cetak tetap
+ * berjalan sebelum admin mengisi Profil Lembaga.
+ */
+const loadIdentitasLembaga = async () => {
+  const data = await ensureIdentitas()
+  identitasLembaga.value = {
+    nama: data.nama_lembaga || data.nama || '"TIRTO MULO" BUMDes BANGUN KENCANA',
+    alamat: data.alamat || 'KALURAHAN MULO KAPANEWON WONOSARI',
+    alamat_kab: 'KABUPATEN GUNUNGKIDUL',
+    telepon: data.telepon || '',
+    email: data.email || '',
+    logo: data.logo || null,
+  }
+}
+
+const defaultLembaga = () => ({ ...identitasLembaga.value })
 
 const scrollToPage = (idx) => {
   const element = document.getElementById(`report-page-${idx}`)
@@ -335,8 +357,9 @@ onMounted(async () => {
     document.title = `Cetak Daftar Tagihan`
 
     // Settings dipakai untuk "Tgl Akhir Pembayaran" saat fallback hitung
-    // tanggal bayar dari periode pemakaian.
-    await settingsStore.loadSettings()
+    // tanggal bayar dari periode pemakaian. Identitas lokasi dimuat
+    // bersamaan supaya kop tidak menampilkan branding bawaan.
+    await Promise.all([settingsStore.loadSettings(), loadIdentitasLembaga()])
 
     await refreshData()
     buildPages()

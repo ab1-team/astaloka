@@ -203,7 +203,7 @@
                         {{ item.rt }}
                       </template>
                       <span class="text-slate-300!">·</span>
-                      {{ item.id }}
+                      {{ item.customer_code || item.id }}
                     </p>
 
                     <div class="mt-2! grid! grid-cols-2! gap-2!">
@@ -343,7 +343,9 @@
                     <td class="py-3! px-4! font-medium text-slate-900!">{{ item.nama }}</td>
                     <td class="py-3! px-4! text-slate-600!">{{ item.desa }}</td>
                     <td class="py-3! px-4! text-center! text-slate-600!">{{ item.rt || '-' }}</td>
-                    <td class="py-3! px-4! font-mono! text-slate-500! text-xs!">{{ item.id }}</td>
+                    <td class="py-3! px-4! font-mono! text-slate-500! text-xs!">
+                      {{ item.customer_code || item.id }}
+                    </td>
                     <td class="py-3! px-4! text-center! text-slate-600!">{{ item.meterAwal }}</td>
                     <td class="py-3! px-4! text-center! text-slate-600! font-semibold!">
                       {{ item.meterAkhir }}

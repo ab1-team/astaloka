@@ -56,6 +56,8 @@ import { getDashboardRoute } from './dashboardRoutes'
 import { isCentralSessionValid, clearCentralSession } from '@/utils/centralAxios'
 import { hapusTenantSlug } from '@/utils/tenantSlug'
 import { useMenuAccessStore } from '@/stores/menuAccessStore'
+import { useUiStore } from '@/stores/uiStore'
+import profileService from '@/services/profile.service'
 
 // NOTE: DashboardHome merender dashboard per-role lewat dynamic component,
 // jadi admin/surveyor/pelanggan berbagi path /app. Teknisi punya route khusus
@@ -721,6 +723,8 @@ router.beforeEach(async (to) => {
     localStorage.removeItem('user_data')
     localStorage.removeItem('user_role')
     localStorage.removeItem('auth_expires_at')
+    localStorage.removeItem('must_change_password')
+    localStorage.removeItem('must_change_password_checked')
 
     // `tenant_slug` milik sesi yang sudah kedaluwarsa; sisa di sini akan
     // dipakai lokasi berikutnya yang login di lokasi berbeda.
@@ -762,12 +766,69 @@ router.beforeEach(async (to) => {
     localStorage.removeItem('user_data')
     localStorage.removeItem('user_role')
     localStorage.removeItem('auth_expires_at')
+    localStorage.removeItem('must_change_password')
+    localStorage.removeItem('must_change_password_checked')
 
     // Sama seperti di atas: slug ikut kedaluwarsa bersama sesinya.
     hapusTenantSlug()
 
     return {
       name: 'login',
+    }
+  }
+
+  /*
+   | Wajib ganti password: kunci navigasi ke halaman profil.
+   |
+   | Sumber flag:
+   |   1. uiStore/localStorage dari respons login (jalur normal).
+   |   2. user_data untuk respons login versi lama.
+   |   3. GET /me sekali per token, untuk sesi yang sudah ada sebelum fitur
+   |      ini dipasang.
+   |
+   | Halaman profil dikecualikan supaya tidak terjadi redirect loop; setelah
+   | password berhasil diganti, `setMustChangePassword(false)` membersihkan
+   | flag dan navigasi lain terbuka lagi.
+   */
+  const uiStore = useUiStore()
+  let userDataFlag
+  try {
+    userDataFlag = JSON.parse(localStorage.getItem('user_data') || 'null')?.must_change_password
+  } catch {
+    // Data sesi lama bisa bukan JSON; anggap saja tidak ada flag.
+  }
+
+  const isProfilPage = to.name === 'profil'
+  const mustChangePassword =
+    uiStore.mustChangePassword ||
+    localStorage.getItem('must_change_password') === 'true' ||
+    userDataFlag === true
+
+  if (mustChangePassword) {
+    if (!uiStore.mustChangePassword) uiStore.setMustChangePassword(true)
+    if (!isProfilPage) {
+      return { name: 'profil' }
+    }
+    return true
+  }
+
+  /*
+   * Sesi lama (dibuat sebelum kolom ini ada) belum punya flag di
+   * localStorage. Cek sekali per token; hasilnya harus ditunggu agar
+   * navigasi pertama tidak lolos ke dashboard sebelum flag diketahui.
+   * Gagal cek = fail-open: request ter-auth lain tetap dilindungi backend.
+   */
+  if (!isProfilPage && localStorage.getItem('must_change_password_checked') !== token) {
+    localStorage.setItem('must_change_password_checked', token)
+    try {
+      const res = await profileService.getMe()
+      const flag = (res?.data || res)?.must_change_password
+      if (flag === true && localStorage.getItem('auth_token') === token) {
+        uiStore.setMustChangePassword(true)
+        return { name: 'profil' }
+      }
+    } catch {
+      // Jangan blokir navigasi hanya karena pengecekan gagal.
     }
   }
 

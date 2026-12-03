@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\LegacyTicketAligner;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -288,6 +289,7 @@ class FixLegacyCustomersCommand extends Command
                         'name' => $c['name'],
                         'email' => $email,
                         'password' => Hash::make('password'),
+                        'must_change_password' => true,
                         'role' => 'pelanggan',
                         'created_at' => now(),
                         'updated_at' => now(),
@@ -320,6 +322,7 @@ class FixLegacyCustomersCommand extends Command
                     'name' => $f['name'],
                     'email' => $email,
                     'password' => Hash::make('password'),
+                    'must_change_password' => true,
                     'role' => 'pelanggan',
                     'created_at' => now(),
                     'updated_at' => now(),
@@ -384,7 +387,7 @@ class FixLegacyCustomersCommand extends Command
             return null;
         }
         try {
-            return \Carbon\Carbon::parse($v)->toDateTimeString();
+            return Carbon::parse($v)->toDateTimeString();
         } catch (\Throwable) {
             return null;
         }

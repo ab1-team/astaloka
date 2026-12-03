@@ -188,6 +188,10 @@ class UserBlueprint implements MigrationBlueprint
              * biaya yang sama, tapi tanpa menahan koneksi.
              */
             'password' => $this->sandi($row['sandi'] ?? null),
+            // Kolom Sandi kosong berarti akun memakai password bawaan
+            // "password" (lihat help kolom di atas). Akun seperti itu wajib
+            // mengganti password saat login pertama.
+            'must_change_password' => CellValue::kosongkan($row['sandi'] ?? null) === null,
             '__kunci' => $email,
         ];
     }
@@ -233,6 +237,7 @@ class UserBlueprint implements MigrationBlueprint
         DB::table('users')->insert([
             ...$isidata,
             'password' => $data['password'],
+            'must_change_password' => (bool) ($data['must_change_password'] ?? false),
             'email_verified_at' => now(),
             'created_at' => now(),
             'updated_at' => now(),

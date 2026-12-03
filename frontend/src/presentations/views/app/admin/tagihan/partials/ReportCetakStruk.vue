@@ -19,13 +19,13 @@
           </div>
 
           <div class="header-center">
-            <div class="logo-l"></div>
+            <img class="logo-l" src="/logo2.png" alt="Logo Unit Pengelolaan Air" />
             <div class="t">
               <div class="tm">STRUK TAGIHAN PEMAKAIAN</div>
               <div class="tm">BADAN USAHA MILIK DESA (BUMDes)</div>
               <div class="tm">UNIT LAYANAN</div>
             </div>
-            <div class="logo-r"></div>
+            <img class="logo-r" src="/logo1.png" alt="Logo BUMDes Bangun Kencana" />
           </div>
         </div>
 
@@ -81,6 +81,14 @@
           <div class="ttd">
             <div>{{ tempat }}, {{ tanggalCetak }}</div>
             <div class="sp">{{ payload?.bendahara?.nama_jabatan || 'Bendahara' }}</div>
+            <!--
+              Gambar tanda tangan bendahara.
+
+              Pakai <img>, bukan background-image, supaya Chrome tetap
+              mencetaknya saat Ctrl+P tanpa perlu centang "Background graphics"
+              (pola yang sama dipakai logo kop struk, lihat .logo-l/.logo-r).
+            -->
+            <img class="ttd-img" src="/ttdbendahara.png" alt="Tanda tangan Bendahara" />
             <div class="nb">{{ payload?.bendahara?.name || '_________________' }}</div>
           </div>
         </div>
@@ -149,7 +157,9 @@ const periodeText = computed(() => {
 const rupiah = (val) =>
   Number(val || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-const tempat = 'Mulo'
+// Bisa dioverride lewat payload.lembaga.tempat. Fallback lama dipertahankan
+// supaya struk lokasi yang belum mengisi identitas tidak berubah.
+const tempat = computed(() => props.payload?.lembaga?.tempat || 'Mulo')
 
 const bulanId = [
   'Januari',
@@ -288,23 +298,17 @@ const bilang = (val) => {
   justify-content: flex-start;
   padding-left: 90px;
 }
-.logo-l {
-  width: 44px;
-  height: 44px;
-  background-image: url('/logo2.png');
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
-  flex-shrink: 0;
-}
+/* Logo pakai elemen <img>, bukan background-image.
+   Chrome TIDAK mencetak background image kecuali user mencentang
+   "Background graphics" di dialog print -> logo hilang saat Ctrl+P.
+   Dengan <img>, logo ikut tercetak tanpa settingan tambahan. */
+.logo-l,
 .logo-r {
   width: 44px;
   height: 44px;
-  background-image: url('/logo1.png');
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
+  object-fit: contain;
   flex-shrink: 0;
+  display: block;
 }
 
 .t {
@@ -385,15 +389,32 @@ const bilang = (val) => {
   text-transform: capitalize;
 }
 
+/* Blok TTD (Bendahara).
+   `padding-top` 2px: blok TTD turun, ruang TTD dikecilkan.
+   PENTING: tinggi blok ini harus DIBAWAH atau SAMA dengan tinggi blok
+   RINCIAN BIAYA (~101px). Kalau lebih tinggi, tiap struk ikut tumbuh dan
+   4 struk tidak muat satu halaman A4. */
 .ttd {
   width: 180px;
   text-align: center;
   font-size: 11px;
   margin-left: auto;
-  padding-top: 15px;
+  padding-top: 2px;
 }
+/* Ruang kosong antara jabatan & nama diisi gambar tanda tangan. */
 .sp {
-  margin-bottom: 20px;
+  margin-bottom: 4px;
+}
+/* Gambar tanda tangan bendahara.
+   `width` + `height: auto` menjaga rasio. `display: block` supaya tidak ada
+   space baseline yang menambah tinggi baris. */
+.ttd-img {
+  display: block;
+  width: 51px;
+  height: auto;
+  margin: 0 auto 2px;
+  object-fit: contain;
+  background: #fff;
 }
 .nb {
   font-weight: 700;
