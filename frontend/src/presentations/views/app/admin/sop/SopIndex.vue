@@ -120,11 +120,11 @@
             Pilih Kategori
           </p>
           <div
-            class="flex! items-center! justify-between! gap-1! bg-slate-950/40! p-1.5! rounded-2xl! border! border-slate-700/50! w-full!"
+            class="flex! items-center! justify-between! gap-1! bg-slate-950/40! p-1.5! rounded-2xl! border! border-slate-700/50! w-full! overflow-x-auto! overflow-y-hidden! scroll-smooth!"
           >
             <div v-for="menu in menuList" :key="menu.key" class="flex-1! flex! justify-center!">
               <button
-                @click="activeSection = menu.key"
+                @click="pilihKategori(menu.key, $event)"
                 class="relative! flex! items-center! justify-center! transition-all! duration-500! outline-none!"
                 :class="[
                   activeSection === menu.key
@@ -247,4 +247,16 @@ const {
   pemakaianAirForm,
   calkForm,
 } = useSop()
+
+// Strip kategori di layar kecil lebih lebar dari layar. Setelah memilih tab
+// yang sebagian terpotong, gulirkan tab aktif ke tengah supaya pengguna bisa
+// melihat kategori mana yang sedang dibuka.
+const pilihKategori = (key, event) => {
+  activeSection.value = key
+  event.currentTarget.scrollIntoView({
+    behavior: 'smooth',
+    inline: 'center',
+    block: 'nearest',
+  })
+}
 </script>
