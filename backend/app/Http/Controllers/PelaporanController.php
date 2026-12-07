@@ -3,14 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Account;
-use App\Models\AkunLevel1;
 use App\Models\Amount;
 use App\Models\BillPayment;
 use App\Models\Calk;
 use App\Models\Customer;
 use App\Models\JenisLaporan;
 use App\Models\MasterArusKas;
-use App\Models\MonthlyBill;
 use App\Models\Setting;
 use App\Models\SubLaporan;
 use App\Models\Transaction;
@@ -50,9 +48,9 @@ class PelaporanController extends Controller
         $imageUrl = $this->signatureService->imageUrl($reportKey);
 
         return [
-            'html'         => $html,
-            'report_key'   => $reportKey,
-            'image_url'    => $imageUrl,
+            'html' => $html,
+            'report_key' => $reportKey,
+            'image_url' => $imageUrl,
             'has_template' => $html !== '',
         ];
     }
@@ -275,9 +273,19 @@ class PelaporanController extends Controller
         ]);
     }
 
+    /**
+     * Ekspor Excel laporan belum diimplementasikan.
+     *
+     * Handler ini dulu mengembalikan JSON 200, sehingga frontend
+     * mengunduhnya sebagai berkas `.xlsx` yang rusak. Kembalikan 501
+     * supaya pemanggil tidak pernah mengira sudah mendapat spreadsheet.
+     */
     public function exportExcel(Request $request)
     {
-        return response()->json(['message' => 'Proses export spreadsheet dijalankan']);
+        return response()->json([
+            'success' => false,
+            'message' => 'Ekspor Excel laporan belum tersedia. Gunakan Preview lalu simpan sebagai PDF.',
+        ], 501);
     }
 
     private function injectLembaga($response)
@@ -326,9 +334,6 @@ class PelaporanController extends Controller
      * Konsep diadaptasi dari sidbm: struktur JSON `settings.calk` dengan
      * hierarki `D.1.d.1..3` (persentase bagian milik bersama) dan
      * `D.2.a/b/c` (nominal laba ditahan).
-     *
-     * @param  \App\Models\Setting|null  $s
-     * @return array
      */
     private function buildCalkConfigForReport(?Setting $s): array
     {
@@ -337,14 +342,14 @@ class PelaporanController extends Controller
         return [
             'peraturan_desa' => $calk['peraturan_desa'] ?? ($s?->peraturan_desa ?? ''),
             'persentase' => [
-                'bantuan_rumah_tangga'  => (float) ($calk['D']['1']['d']['1'] ?? 0),
+                'bantuan_rumah_tangga' => (float) ($calk['D']['1']['d']['1'] ?? 0),
                 'pengembangan_kapasitas' => (float) ($calk['D']['1']['d']['2'] ?? 0),
-                'pelatihan_masyarakat'   => (float) ($calk['D']['1']['d']['3'] ?? 0),
+                'pelatihan_masyarakat' => (float) ($calk['D']['1']['d']['3'] ?? 0),
             ],
             'laba_ditahan' => [
-                'peningkatan_modal'      => (float) ($calk['D']['2']['a'] ?? 0),
-                'penambahan_investasi'   => (float) ($calk['D']['2']['b'] ?? 0),
-                'pendirian_unit_usaha'   => (float) ($calk['D']['2']['c'] ?? 0),
+                'peningkatan_modal' => (float) ($calk['D']['2']['a'] ?? 0),
+                'penambahan_investasi' => (float) ($calk['D']['2']['b'] ?? 0),
+                'pendirian_unit_usaha' => (float) ($calk['D']['2']['c'] ?? 0),
             ],
         ];
     }
@@ -607,10 +612,10 @@ class PelaporanController extends Controller
                 'sub_judul' => $subJudul,
                 'nomor_surat' => '001/LP/'.str_pad($data['bulan'], 2, '0', STR_PAD_LEFT).'/'.$data['tahun'],
                 'direktur' => $direktur ? [
-                    'id'           => $direktur->id,
-                    'name'         => $direktur->name,
-                    'email'        => $direktur->email,
-                    'jabatan_id'   => $direktur->jabatan_id,
+                    'id' => $direktur->id,
+                    'name' => $direktur->name,
+                    'email' => $direktur->email,
+                    'jabatan_id' => $direktur->jabatan_id,
                     'nama_jabatan' => $direktur->jabatan?->nama_jabatan ?? 'Direktur',
                 ] : null,
             ], 'surat_pengantar'),
@@ -1380,7 +1385,7 @@ class PelaporanController extends Controller
         $masters->each(fn ($m) => MasterArusKas::withRekeningAkun($m->children));
         $masters->each(fn ($m) => $m->children->each(fn ($c) => MasterArusKas::withRekeningAkun($c->children)));
 
-$saldoKas = (float) Transaction::whereNull('deleted_at')
+        $saldoKas = (float) Transaction::whereNull('deleted_at')
             ->where(function ($q) {
                 $q->where('account_debet', 'LIKE', '1.1.01.%')->orWhere('account_kredit', 'LIKE', '1.1.01.%');
             })
@@ -1410,7 +1415,7 @@ $saldoKas = (float) Transaction::whereNull('deleted_at')
             return implode('.', $parts);
         };
 
-$computeSaldo = function ($child) use ($tgl_awal, $tgl_akhir, $buildPrefix) {
+        $computeSaldo = function ($child) use ($tgl_awal, $tgl_akhir, $buildPrefix) {
             /*
              * Arus kas: akun di sisi KREDIT menambah kas (penerimaan),
              * akun di sisi DEBET mengurangi kas (pengeluaran).
@@ -1773,12 +1778,12 @@ $computeSaldo = function ($child) use ($tgl_awal, $tgl_akhir, $buildPrefix) {
         }
 
         // Saldo awal tahun berjalan = mutasi tahun-tahun sebelumnya.
-// Hanya bulan 01..12 yang boleh ikut: baris '00' (carry-over) dan
-// '13' (saldo akhir hasil TutupBuku) berisi saldo yang sudah tercermin
-// di mutasi, bukan mutasi itu sendiri. Tanpa filter ini Kas Tunai
-// menampilkan saldo awal 1.616.076.180 (termasuk carry 2026 '00')
-// dan saldo akhir Agustus jadi 2.459.942.680, bukan 1.651.904.590.
-$saldoAwal = Amount::where('account_id', $account->id)
+        // Hanya bulan 01..12 yang boleh ikut: baris '00' (carry-over) dan
+        // '13' (saldo akhir hasil TutupBuku) berisi saldo yang sudah tercermin
+        // di mutasi, bukan mutasi itu sendiri. Tanpa filter ini Kas Tunai
+        // menampilkan saldo awal 1.616.076.180 (termasuk carry 2026 '00')
+        // dan saldo akhir Agustus jadi 2.459.942.680, bukan 1.651.904.590.
+        $saldoAwal = Amount::where('account_id', $account->id)
             ->where('tahun', '<', $tahun)
             ->where('bulan', '>=', '01')
             ->where('bulan', '<=', '12')
@@ -1789,9 +1794,9 @@ $saldoAwal = Amount::where('account_id', $account->id)
         ];
 
         // Sama seperti saldo awal: baris '00' (carry-over) dan '13' (saldo akhir
-// TutupBuku) bukan mutasi. Tanpa batas bawah '01', carry 2026 ikut terambil
-// karena '00' < '08' secara leksikografis.
-$saldoSebelum = Amount::where('account_id', $account->id)
+        // TutupBuku) bukan mutasi. Tanpa batas bawah '01', carry 2026 ikut terambil
+        // karena '00' < '08' secara leksikografis.
+        $saldoSebelum = Amount::where('account_id', $account->id)
             ->where('tahun', $tahun)
             ->where('bulan', '>=', '01')
             ->where('bulan', '<', $bulan)
