@@ -536,7 +536,7 @@
                       {{ top.label }}
                     </div>
                     <div class="text-sm! font-black! text-slate-800!">
-                      {{ formatDecimal(top.value) }} m³
+                      {{ formatDecimal(top.usage_m3) }} m³
                     </div>
                   </div>
                   <span
