@@ -84,3 +84,22 @@
     -moz-osx-font-smoothing: grayscale;
   }
 }
+
+/*
+ * Overlay pengembang (Vue DevTools) dan toast tidak boleh ikut tercetak.
+ *
+ * Anchor DevTools diposisikan `fixed` dengan anak `absolute` setinggi 160px.
+ * Saat laporan tepat setinggi A4, anak itu memperpanjang area cetak beberapa
+ * piksel dan Chrome menambahkan halaman kedua yang kosong. Gejalanya hanya
+ * muncul di dev server, tetapi hasil cetak harus tetap bersih di sana.
+ */
+@media print {
+  #vue-inspector-container,
+  #__vue-devtools-container__,
+  .vue-devtools__anchor,
+  .vue-devtools-frame,
+  .p-toast,
+  .swal2-container {
+    display: none !important;
+  }
+}
