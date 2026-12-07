@@ -15,7 +15,6 @@
 import { onBeforeUnmount, watch } from 'vue'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
-import Underline from '@tiptap/extension-underline'
 import TextAlign from '@tiptap/extension-text-align'
 import Placeholder from '@tiptap/extension-placeholder'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
@@ -32,8 +31,9 @@ const editor = useEditor({
   content: props.modelValue || '',
   editable: !props.disabled,
   extensions: [
+    // StarterKit v3 sudah membawa Underline. Menambahkannya lagi membuat
+    // ProseMirror mencatat peringatan "Duplicate extension names".
     StarterKit.configure({ heading: false }),
-    Underline,
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     Placeholder.configure({ placeholder: props.placeholder }),
     Table.configure({ resizable: false }),
@@ -89,22 +89,13 @@ function insertSignatureTable() {
     editor.value.chain().focus().addColumnAfter().run()
     return
   }
-  editor.value
-    .chain()
-    .focus()
-    .insertTable({ rows: 1, cols: 3, withHeaderRow: false })
-    .run()
+  editor.value.chain().focus().insertTable({ rows: 1, cols: 3, withHeaderRow: false }).run()
 }
 </script>
 
 <template>
   <div class="rich-editor" :class="{ 'is-disabled': disabled }">
-    <div
-      v-if="editor"
-      class="rich-editor__toolbar"
-      role="toolbar"
-      aria-label="Format teks"
-    >
+    <div v-if="editor" class="rich-editor__toolbar" role="toolbar" aria-label="Format teks">
       <button
         type="button"
         class="rich-editor__btn"
