@@ -31,6 +31,7 @@ use App\Http\Controllers\SettingController;
 use App\Http\Controllers\ShortcutLoginController;
 use App\Http\Controllers\SignatureController;
 use App\Http\Controllers\SopController;
+use App\Http\Controllers\SupportController;
 use App\Http\Controllers\SurveyResultController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\TroubleReportController;
@@ -128,6 +129,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::post('/refresh', [AuthController::class, 'refresh']);
     Route::get('/me', [AuthController::class, 'me']);
+
+    /*
+     * Kontak Teknikal Support.
+     *
+     * Nomor support hanya dikirim ke pengguna terdaftar. Lihat
+     * `SupportController` untuk alasan lengkapnya: nomor ini tidak boleh
+     * tertulis di bundle frontend, supaya orang tanpa akun tidak bisa
+     * membacanya dari source JavaScript.
+     */
+    Route::get('/support/contact', [SupportController::class, 'contact']);
     Route::put('/me', [AuthController::class, 'updateProfile']);
     Route::put('/me/password', [AuthController::class, 'updatePassword']);
     Route::post('/me/avatar', [AuthController::class, 'uploadAvatar']);

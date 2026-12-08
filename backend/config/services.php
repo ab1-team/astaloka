@@ -35,4 +35,22 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Teknikal Support
+    |--------------------------------------------------------------------------
+    |
+    | Nomor support SENGAJA tidak ditulis di frontend. Nomor ini hanya
+    | dikirim ke pengguna yang sudah terdaftar (lewat endpoint ber-auth),
+    | supaya orang yang tidak punya akun tidak bisa membaca/menghubungi
+    | nomor tersebut dari bundle JavaScript publik.
+    |
+    | Format `phone` internasional tanpa "+" dan spasi (dipakai wa.me/tel).
+    |
+    */
+    'support' => [
+        'phone' => env('SUPPORT_PHONE', '62882006644656'),
+        'phone_display' => env('SUPPORT_PHONE_DISPLAY', '+62 882-0066-44656'),
+    ],
+
 ];
