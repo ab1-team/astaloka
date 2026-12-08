@@ -439,6 +439,15 @@
   color: var(--color-text-sub);
 }
 
+.support-note.is-warning {
+  background: rgb(var(--color-warning-rgb, 245 158 11) / 0.12);
+  color: var(--color-text-main);
+}
+
+.support-note.is-warning svg {
+  color: rgb(var(--color-warning-rgb, 245 158 11));
+}
+
 .support-action-btn {
   flex: 1;
   display: inline-flex;
