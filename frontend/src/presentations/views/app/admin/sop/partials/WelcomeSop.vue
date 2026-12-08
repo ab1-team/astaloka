@@ -49,8 +49,9 @@
 
       <p class="text-xs! md:text-sm! text-slate-500! font-medium! max-w-xl! leading-relaxed!">
         Sistem manajemen konfigurasi sentral untuk menyelaraskan operasional, biaya, serta siklus
-        tagihan layanan <span class="text-indigo-600! font-bold!">Tirto Mulo</span> demi
-        keberlanjutan layanan.
+        tagihan layanan
+        <span class="text-indigo-600! font-bold!">{{ namaLembagaTampil }}</span> demi keberlanjutan
+        layanan.
       </p>
     </div>
 
@@ -154,6 +155,9 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
+import { useIdentitasLembaga } from '@/composables/useIdentitasLembaga'
+
 defineModel({ required: true })
 
 defineProps({
@@ -162,6 +166,11 @@ defineProps({
     required: true,
   },
 })
+
+// Nama lembaga mengikuti Profil Lembaga tenant aktif. Jangan hardcode nama
+// desa/lembaga lama: tenant baru akan menampilkan identitas yang salah.
+const { namaLembaga } = useIdentitasLembaga()
+const namaLembagaTampil = computed(() => namaLembaga.value || 'ASTALOKA')
 </script>
 
 <style scoped>

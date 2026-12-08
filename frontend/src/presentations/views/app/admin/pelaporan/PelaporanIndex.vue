@@ -24,9 +24,7 @@
                 masih kebiruan. Putih transparan bersifat netral di atas
                 gradasi warna apa pun, jadi tidak perlu ikut berubah.
               -->
-              <p class="text-white/80! text-sm!">
-                Pilih parameter laporan yang ingin ditampilkan
-              </p>
+              <p class="text-white/80! text-sm!">Pilih parameter laporan yang ingin ditampilkan</p>
             </div>
           </div>
         </div>
@@ -139,7 +137,7 @@
             </div>
             <div>
               <h3 class="font-bold! text-slate-800!">Ekspor Data</h3>
-              <p class="text-sm! text-slate-500!">Download format Excel</p>
+              <p class="text-sm! text-slate-500!">Gunakan Preview lalu simpan PDF</p>
             </div>
           </div>
         </ContentCard>
@@ -171,6 +169,7 @@
 
 <script setup>
 import { ref, onMounted, watch } from 'vue'
+import Swal from 'sweetalert2'
 import pelaporanService from '@/services/pelaporan.service.js'
 import ContentCard from '@/presentations/components/ui/ContentCard.vue'
 import SelectSearch from '@/presentations/components/SelectSearch.vue'
@@ -311,24 +310,28 @@ const handlePreview = async () => {
 }
 
 const handleExcel = async () => {
-  try {
-    const payload = getFilterPayload()
-    const blobData = await pelaporanService.exportExcel(payload)
-
-    const url = window.URL.createObjectURL(new Blob([blobData]))
-    const link = document.createElement('a')
-    link.href = url
-    link.setAttribute(
-      'download',
-      `Laporan_${selectedNamaLaporan.value}_${selectedTahun.value}.xlsx`,
+  const payload = getFilterPayload()
+  if (!payload.nama_laporan) {
+    window.dispatchEvent(
+      new CustomEvent('toast', {
+        detail: { type: 'warning', message: 'Pilih nama laporan terlebih dahulu' },
+      }),
     )
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-  } catch {
-    // Unduh Excel gagal. Tidak ada file yang perlu dibersihkan karena
-    // object URL baru dibuat setelah request berhasil.
+    return
   }
+
+  /*
+   * Endpoint `/pelaporan/excel` masih berupa stub parity dari pamsides-v2:
+   * balasannya JSON, bukan berkas spreadsheet. Jangan mengunduhnya sebagai
+   * `.xlsx` karena hasilnya file rusak. Beri arahan yang benar sampai ekspor
+   * Excel asli tersedia.
+   */
+  await Swal.fire({
+    icon: 'info',
+    title: 'Ekspor Excel belum tersedia',
+    text: 'Gunakan tombol Preview, lalu simpan atau cetak laporan sebagai PDF.',
+    confirmButtonText: 'Mengerti',
+  })
 }
 
 const handleSimpanSaldo = async () => {

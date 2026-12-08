@@ -21,7 +21,7 @@
         </div>
         <div class="support-contact-info">
           <p class="support-contact-label">Nomor Teknikal Support</p>
-          <p class="support-contact-number">{{ SUPPORT_PHONE_DISPLAY }}</p>
+          <p class="support-contact-number">{{ nomorTampil }}</p>
         </div>
       </div>
 
@@ -37,18 +37,38 @@
         </li>
       </ul>
 
-      <div class="support-note">
+      <div v-if="pesanGalat" class="support-note is-warning">
+        <font-awesome-icon icon="circle-info" />
+        <span>{{ pesanGalat }}</span>
+      </div>
+      <div v-else class="support-note">
         <font-awesome-icon icon="circle-info" />
         <span>Layanan tersedia setiap hari, 08.00–17.00 WIB.</span>
       </div>
     </div>
 
-    <footer class="topnav-panel-footer">
-      <button type="button" class="support-action-btn is-primary" @click="openWhatsApp">
+    <!--
+      Tombol disembunyikan sampai backend memastikan user terdaftar.
+      Bukan sekadar `disabled`: tombol yang tetap terlihat mengundang klik,
+      dan tiap klik yang ditolak hanya menambah kebingungan. Kalau tidak
+      berhak, tombolnya tidak ada sama sekali.
+    -->
+    <footer v-if="siap" class="topnav-panel-footer">
+      <button
+        type="button"
+        class="support-action-btn is-primary"
+        title="Chat WhatsApp Teknikal Support"
+        @click="openWhatsApp"
+      >
         <font-awesome-icon :icon="['fab', 'whatsapp']" />
         <span>WhatsApp</span>
       </button>
-      <button type="button" class="support-action-btn" @click="makeCall">
+      <button
+        type="button"
+        class="support-action-btn"
+        title="Telepon Teknikal Support"
+        @click="makeCall"
+      >
         <font-awesome-icon icon="phone" />
         <span>Telepon</span>
       </button>
@@ -60,19 +80,42 @@
 /**
  * Panel bantuan untuk icon tanda tanya (?) di navbar.
  *
- * Sengaja TIDAK membaca dari `settings.telepon`. Nomor ini adalah nomor
- * Teknikal Support yang khusus, berbeda dari nomor kantor lembaga. Kalau
- * ikut membaca setting, nomor di sini akan ikut berubah setiap admin
- * mengedit Profil Lembaga, padahal itu bukan nomor yang dipakai teknisi.
+ * Nomor Teknikal Support SENGAJA tidak ditulis di file ini. Nomornya
+ * datang dari `GET /api/support/contact` yang berada di balik
+ * `auth:sanctum`, dan endpoint itu memeriksa ulang bahwa user yang meminta
+ * benar-benar masih terdaftar di tabel `users`.
  *
- * Mengubah nomor support dilakukan di satu tempat: `SUPPORT_PHONE_DIGITS`
- * di bawah. Format internasional tanpa "+" dan spasi.
+ * Alasannya: nomor support adalah pintu masuk ke tim internal, dan tidak
+ * boleh bisa dipakai orang tanpa akun. Kalau nomor ditulis di sini, ia ikut
+ * ter-bundle ke JavaScript publik -- siapa pun yang membuka DevTools bisa
+ * membacanya dan langsung chat lewat wa.me, tanpa pernah login. Dengan
+ * nomor hanya dikirim ke user terdaftar, tombol WA/Telepon di panel ini
+ * tidak menghasilkan tautan apa pun untuk orang luar.
+ *
+ * Nomor untuk mengubah kontak support ada di `config/services.php`
+ * (`services.support.phone`), bisa dioverride lewat env `SUPPORT_PHONE`
+ * dan `SUPPORT_PHONE_DISPLAY`.
  */
+import { computed, onMounted, ref } from 'vue'
+import supportService from '@/services/support.service'
+
 defineEmits(['close'])
 
-// 62 882-0066-44656
-const SUPPORT_PHONE_DIGITS = '62882006644656'
-const SUPPORT_PHONE_DISPLAY = '+62 882-0066-44656'
+const kontak = ref(null)
+const memuat = ref(true)
+const pesanGalat = ref('')
+
+/**
+ * Nomor hanya ditampilkan setelah backend memastikan user terdaftar.
+ * Sebelum itu yang tampil titik-titik, bukan nomor asli -- supaya panel
+ * yang dibuka dengan sesi palsu/kedaluwarsa tidak membocorkan nomornya.
+ */
+const nomorTampil = computed(() => {
+  if (memuat.value) return 'Memuat…'
+  return kontak.value?.phone_display || '•••• •••• ••••'
+})
+
+const siap = computed(() => !memuat.value && !!kontak.value)
 
 const SUPPORT_ISSUES = [
   {
@@ -97,15 +140,47 @@ const SUPPORT_ISSUES = [
   },
 ]
 
-const openWhatsApp = () => {
-  const text = encodeURIComponent(
-    'Halo Teknikal Support, saya sedang mengalami kendala saat menggunakan aplikasi ASTALOKA. Mohon bantuan.',
-  )
+const muatKontak = async () => {
+  memuat.value = true
+  pesanGalat.value = ''
 
-  window.open(`https://wa.me/${SUPPORT_PHONE_DIGITS}?text=${text}`, '_blank', 'noopener')
+  try {
+    kontak.value = await supportService.getContact()
+
+    if (!kontak.value) {
+      pesanGalat.value = 'Kontak Teknikal Support sedang tidak tersedia.'
+    }
+  } catch (error) {
+    kontak.value = null
+
+    /*
+     * 401 sudah ditangani interceptor axios (token dibersihkan dan user
+     * diarahkan ke login), jadi yang perlu dijelaskan di sini hanya 403:
+     * akun tidak ditemukan di database lokasi ini.
+     */
+    pesanGalat.value =
+      error?.response?.data?.code === 'NOT_REGISTERED'
+        ? 'Hanya pengguna yang terdaftar yang dapat menghubungi Teknikal Support.'
+        : 'Kontak Teknikal Support hanya tersedia untuk pengguna yang sudah masuk.'
+  } finally {
+    memuat.value = false
+  }
+}
+
+onMounted(muatKontak)
+
+const openWhatsApp = () => {
+  if (!siap.value) return
+
+  const text = encodeURIComponent(String(kontak.value.message || ''))
+  const separator = kontak.value.whatsapp_url.includes('?') ? '&' : '?'
+
+  window.open(`${kontak.value.whatsapp_url}${separator}text=${text}`, '_blank', 'noopener')
 }
 
 const makeCall = () => {
-  window.location.href = `tel:+${SUPPORT_PHONE_DIGITS}`
+  if (!siap.value) return
+
+  window.location.href = kontak.value.tel_url
 }
 </script>
