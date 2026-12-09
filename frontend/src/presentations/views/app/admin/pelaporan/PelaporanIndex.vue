@@ -320,18 +320,27 @@ const handleExcel = async () => {
     return
   }
 
-  /*
-   * Endpoint `/pelaporan/excel` masih berupa stub parity dari pamsides-v2:
-   * balasannya JSON, bukan berkas spreadsheet. Jangan mengunduhnya sebagai
-   * `.xlsx` karena hasilnya file rusak. Beri arahan yang benar sampai ekspor
-   * Excel asli tersedia.
-   */
-  await Swal.fire({
-    icon: 'info',
-    title: 'Ekspor Excel belum tersedia',
-    text: 'Gunakan tombol Preview, lalu simpan atau cetak laporan sebagai PDF.',
-    confirmButtonText: 'Mengerti',
-  })
+  try {
+    const blob = await pelaporanService.exportExcel(payload)
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    const nama = (payload.nama_laporan || 'pelaporan').replace(/_/g, '-')
+    const bulan = payload.bulan ? `-${payload.bulan}` : ''
+
+    link.href = url
+    link.download = `laporan-${nama}-${payload.tahun || ''}${bulan}.xlsx`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(url)
+  } catch {
+    await Swal.fire({
+      icon: 'error',
+      title: 'Gagal mengunduh Excel',
+      text: 'Coba lagi beberapa saat lagi.',
+      confirmButtonText: 'Mengerti',
+    })
+  }
 }
 
 const handleSimpanSaldo = async () => {

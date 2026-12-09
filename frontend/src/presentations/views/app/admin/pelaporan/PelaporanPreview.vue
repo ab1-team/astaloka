@@ -40,6 +40,17 @@
           </button>
         </div>
       </div>
+
+      <div class="toolbar-right">
+        <button
+          class="toolbar-action-btn"
+          :disabled="exporting || loading"
+          title="Unduh laporan sebagai berkas Excel"
+          @click="handleExportExcel"
+        >
+          {{ exporting ? 'Menyiapkan...' : 'Ekspor Excel' }}
+        </button>
+      </div>
     </div>
 
     <div v-if="errorMsg" class="alert-error">{{ errorMsg }}</div>
@@ -201,6 +212,7 @@ const reportComponents = {
 const route = useRoute()
 
 const loading = ref(true)
+const exporting = ref(false)
 const errorMsg = ref('')
 const showSidebar = ref(true)
 const response = ref(null)
@@ -336,17 +348,45 @@ const title = computed(() => {
   return response.value?.title || ''
 })
 
+const buildPayload = () => ({
+  tahun: route.query.tahun || '',
+  bulan: route.query.bulan || '',
+  tanggal: route.query.tanggal || '',
+  nama_laporan: route.query.nama_laporan || '',
+  nama_sub_laporan: route.query.nama_sub_laporan || '',
+})
+
+const handleExportExcel = async () => {
+  if (exporting.value || loading.value) return
+
+  exporting.value = true
+  errorMsg.value = ''
+
+  try {
+    const blob = await pelaporanService.exportExcel(buildPayload())
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    const nama = (route.query.nama_laporan || 'pelaporan').replace(/_/g, '-')
+    const bulan = route.query.bulan ? `-${route.query.bulan}` : ''
+
+    link.href = url
+    link.download = `laporan-${nama}-${route.query.tahun || ''}${bulan}.xlsx`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(url)
+  } catch (err) {
+    errorMsg.value = err?.message || 'Gagal mengunduh Excel'
+  } finally {
+    exporting.value = false
+  }
+}
+
 const fetchPreview = async () => {
   loading.value = true
   errorMsg.value = ''
   try {
-    const payload = {
-      tahun: route.query.tahun || '',
-      bulan: route.query.bulan || '',
-      tanggal: route.query.tanggal || '',
-      nama_laporan: route.query.nama_laporan || '',
-      nama_sub_laporan: route.query.nama_sub_laporan || '',
-    }
+    const payload = buildPayload()
 
     const res = await pelaporanService.getPreview(payload)
 
@@ -1266,6 +1306,36 @@ onUnmounted(() => {
   align-items: center;
   gap: 16px;
   margin: 0 auto;
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+
+.toolbar-action-btn {
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.toolbar-action-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.toolbar-action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .toolbar-menu-btn {

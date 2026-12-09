@@ -80,12 +80,12 @@ class NotifikasiTagihanTest extends TestCase
         ]);
     }
 
-    private function tagihan(Customer $customer, string $status, int $amount, string $dueDate): void
+    private function tagihan(Customer $customer, string $status, int $amount, string $dueDate, int $bulan = 7): void
     {
         MonthlyBill::create([
             'customer_id' => $customer->id,
             'billing_period_year' => 2026,
-            'billing_period_month' => 7,
+            'billing_period_month' => $bulan,
             'meter_reading_start' => 0,
             'meter_reading_end' => 10,
             'usage_m3' => 10,
@@ -152,7 +152,9 @@ class NotifikasiTagihanTest extends TestCase
 
         $c = $this->pelanggan('Warga Gamma', '3273010101010013');
         $this->tagihan($c, 'unpaid', 50_000, now()->addDays(5)->toDateString());
-        $this->tagihan($c, 'paid', 90_000, now()->subDays(5)->toDateString());
+        // Bulan berbeda supaya tidak melanggar unique (pelanggan, periode, segmen);
+        // yang diuji tetap: tagihan lunas tidak boleh ikut terhitung.
+        $this->tagihan($c, 'paid', 90_000, now()->subDays(5)->toDateString(), 8);
 
         $res = $this->getJson('/api/monthly-bills/unpaid-summary')->assertOk();
 
