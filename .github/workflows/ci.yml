@@ -53,14 +53,9 @@ jobs:
 
   backend:
     name: Backend tests (Pest)
-    # Blocking. Sebelumnya job ini `continue-on-error: true` dengan
-    # alasan "6 test gagal secara pre-existing". Kebaruan itu sudah tidak
-    # berlaku: 594 test lulus (2922 assertion), lokal maupun di runner,
-    # dan tidak ada satu pun test yang di-skip.
-    #
-    # Yang tersisa dari alasan lama: `InstallationTicket` punya test
-    # transisi status yang dulu gagal. Test itu sekarang lulus, jadi
-    # alasan untuk tidak memblokir merge juga sudah hilang.
+    # Blocking: seluruh test backend wajib lulus sebelum merge.
+    # Jumlah test sengaja tidak ditulis di sini supaya komentar tidak
+    # cepat basi -- lihat hasil job untuk angka terkini.
     continue-on-error: false
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -190,6 +190,8 @@ Tagihan bulanan pelanggan. Satu baris = satu tagihan untuk satu bulan tertentu.
 |---|---|---|
 | `id` | `bigint` | Primary key, auto increment |
 | `customer_id` | `bigint` | FK → `customers.id` |
+| `meter_reset_id` | `bigint nullable` | FK → `meter_resets.id`; terisi bila periode ini terkait reset meter |
+| `meter_segment` | `enum('normal','lama','baru')` | Segmen tagihan: normal, penutup meter lama, atau meter baru |
 | `billing_period_year` | `int` | Tahun periode tagihan |
 | `billing_period_month` | `int` | Bulan periode tagihan (1–12) |
 | `meter_reading_start` | `int` | Angka meter awal periode |
@@ -203,6 +205,9 @@ Tagihan bulanan pelanggan. Satu baris = satu tagihan untuk satu bulan tertentu.
 | `due_date` | `date` | Tanggal jatuh tempo pembayaran |
 | `created_at` | `timestamp` | |
 | `updated_at` | `timestamp` | |
+| `deleted_at` | `timestamp nullable` | Soft delete; histori tidak dihapus permanen |
+
+**Keunikan tagihan aktif:** functional unique index `monthly_bills_active_period_unique` menjamin hanya ada satu tagihan aktif untuk kombinasi `(customer_id, billing_period_year, billing_period_month, meter_segment)`. Baris yang sudah di-soft-delete menghasilkan kunci `NULL` sehingga tidak menghalangi tagihan pengganti. Segmen `lama` dan `baru` tetap boleh berdampingan karena reset meter memang menghasilkan dua tagihan pada periode yang sama.
 
 **Logika penetapan denda (otomatis saat generate tagihan):**
 

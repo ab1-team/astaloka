@@ -13,8 +13,7 @@ class PelaporanExportExcelTest extends TestCase
 {
     use RefreshDatabase;
 
-    #[Test]
-    public function export_excel_mengembalikan_501_bukan_json_200(): void
+    private function admin(): User
     {
         $admin = User::create([
             'name' => 'Admin',
@@ -25,15 +24,45 @@ class PelaporanExportExcelTest extends TestCase
 
         Sanctum::actingAs($admin, ['*'], 'sanctum');
 
-        $this->postJson('/api/pelaporan/excel', [
+        return $admin;
+    }
+
+    #[Test]
+    public function export_excel_menghasilkan_berkas_xlsx_yang_valid(): void
+    {
+        $this->admin();
+
+        $response = $this->post('/api/pelaporan/excel', [
             'tahun' => 2026,
             'bulan' => '12',
-            'nama_laporan' => 'neraca',
-        ])
-            ->assertStatus(501)
-            ->assertJson([
-                'success' => false,
-                'message' => 'Ekspor Excel laporan belum tersedia. Gunakan Preview lalu simpan sebagai PDF.',
-            ]);
+            'nama_laporan' => 'daftar_pelanggan',
+        ]);
+
+        $response->assertOk();
+        $response->assertHeader(
+            'content-type',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+
+        $this->assertStringContainsString(
+            'laporan-daftar-pelanggan-2026-12.xlsx',
+            (string) $response->headers->get('content-disposition')
+        );
+
+        $isi = $response->streamedContent();
+
+        $this->assertNotSame('', $isi, 'Berkas Excel tidak boleh kosong.');
+        $this->assertStringStartsWith('PK', $isi, 'XLSX adalah arsip ZIP; magic bytes harus PK.');
+    }
+
+    #[Test]
+    public function export_excel_menolak_permintaan_tanpa_jenis_laporan(): void
+    {
+        $this->admin();
+
+        $this->postJson('/api/pelaporan/excel', [
+            'tahun' => 2026,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['nama_laporan']);
     }
 }

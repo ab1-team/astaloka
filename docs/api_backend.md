@@ -359,6 +359,31 @@ memperbaikinya juga berbeda. Sekarang pesannya menyebut penyebabnya.
 ?end_date=2026-03-31
 ```
 
+### Pelaporan (18 jenis laporan)
+
+| Method | Endpoint | Role | Keterangan |
+|---|---|---|---|
+| GET | `/pelaporan` | Admin | Master jenis laporan + filter tahun |
+| GET | `/pelaporan/sub-laporan/{file}` | Admin | Daftar sub-laporan |
+| POST | `/pelaporan/preview` | Admin | Payload preview laporan |
+| POST | `/pelaporan/excel` | Admin | Unduh `.xlsx` (sheet Info + Data) |
+| POST | `/pelaporan/simpan-saldo` | Admin | Simpan saldo akhir periode |
+
+**Body `preview` / `excel` / `simpan-saldo`:**
+```json
+{
+    "tahun": 2026,
+    "bulan": "12",
+    "tanggal": "01",
+    "nama_laporan": "neraca",
+    "nama_sub_laporan": ""
+}
+```
+
+`bulan` kosong = laporan tahunan. `excel` membalas berkas biner
+`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+dengan nama `laporan-{jenis}-{periode}.xlsx`.
+
 ---
 
 ## Format Response

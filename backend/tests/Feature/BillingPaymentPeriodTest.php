@@ -8,6 +8,7 @@ use App\Models\InstallationTicket;
 use App\Models\MonthlyBill;
 use App\Models\Transaction;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
@@ -84,6 +85,33 @@ class BillingPaymentPeriodTest extends TestCase
             'status' => 'unpaid',
             'due_date' => '2026-08-10',
         ], $attrs));
+    }
+
+    #[Test]
+    public function tagihan_aktif_ganda_untuk_periode_dan_segmen_yang_sama_ditolak(): void
+    {
+        $customer = $this->makeCustomer();
+
+        $this->makeBill($customer);
+
+        // Reset meter menghasilkan segmen lain untuk periode yang sama.
+        $this->makeBill($customer, ['meter_segment' => 'lama']);
+
+        $this->expectException(QueryException::class);
+        $this->makeBill($customer);
+    }
+
+    #[Test]
+    public function tagihan_yang_sudah_dihapus_tidak_menahan_tagihan_baru(): void
+    {
+        $customer = $this->makeCustomer();
+
+        $pertama = $this->makeBill($customer);
+        $pertama->delete();
+
+        $kedua = $this->makeBill($customer);
+
+        $this->assertNotSame($pertama->id, $kedua->id);
     }
 
     /**
