@@ -36,17 +36,16 @@ export const pelaporanService = {
   },
 
   /**
-   * Ekspor Excel laporan BELUM tersedia.
+   * Unduh laporan sebagai berkas Excel (.xlsx).
    *
-   * Endpoint `POST /api/pelaporan/excel` sengaja membalas 501 agar tidak ada
-   * pemanggil yang mengira JSON stub bisa diunduh sebagai `.xlsx`. Gunakan
-   * `POST /api/pelaporan/preview` lalu simpan halaman preview sebagai PDF.
+   * Backend memakai payload yang sama dengan preview, jadi angka di Excel
+   * identik dengan yang tampil di layar. Respons berupa file biner.
    *
    * @param {Object} data - { tahun, bulan, tanggal, nama_laporan, nama_sub_laporan }
    */
   async exportExcel(data = {}) {
     const response = await api.post('/pelaporan/excel', data, {
-      responseType: 'blob', // Wajib menggunakan blob untuk handling download file binary dari server
+      responseType: 'blob',
     })
     return response.data
   },

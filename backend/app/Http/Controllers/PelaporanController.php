@@ -14,6 +14,7 @@ use App\Models\SubLaporan;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\InventoryService;
+use App\Services\PelaporanExcelExport;
 use App\Services\PelaporanService;
 use App\Services\PohonAkunService;
 use App\Services\SignatureService;
@@ -22,6 +23,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class PelaporanController extends Controller
 {
@@ -274,18 +276,61 @@ class PelaporanController extends Controller
     }
 
     /**
-     * Ekspor Excel laporan belum diimplementasikan.
+     * Ekspor laporan yang sedang dipreview menjadi berkas `.xlsx`.
      *
-     * Handler ini dulu mengembalikan JSON 200, sehingga frontend
-     * mengunduhnya sebagai berkas `.xlsx` yang rusak. Kembalikan 501
-     * supaya pemanggil tidak pernah mengira sudah mendapat spreadsheet.
+     * Data diambil dari handler preview yang sama supaya isi Excel dan
+     * preview tidak mungkin berbeda. Tata letak cetak tidak ditiru; sheet
+     * "Data" berisi tabel hasil penelusuran payload (lihat
+     * PelaporanExcelExport), sheet "Info" berisi identitas lembaga,
+     * periode, dan total.
      */
     public function exportExcel(Request $request)
     {
-        return response()->json([
-            'success' => false,
-            'message' => 'Ekspor Excel laporan belum tersedia. Gunakan Preview lalu simpan sebagai PDF.',
-        ], 501);
+        $request->validate([
+            'tahun' => 'required',
+            'nama_laporan' => 'required|string',
+        ], [
+            'tahun.required' => 'Tahun wajib diisi.',
+            'nama_laporan.required' => 'Jenis laporan wajib diisi.',
+        ]);
+
+        $preview = $this->preview($request);
+
+        if (! $preview instanceof JsonResponse) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Laporan tidak dapat diekspor.',
+            ], 422);
+        }
+
+        $body = $preview->getData(true);
+
+        if (($body['success'] ?? false) !== true || ! isset($body['payload'])) {
+            return response()->json([
+                'success' => false,
+                'message' => $body['message'] ?? 'Laporan tidak dapat diekspor.',
+            ], 422);
+        }
+
+        $spreadsheet = app(PelaporanExcelExport::class)->build($body);
+
+        $nama = preg_replace('/[^a-zA-Z0-9-]+/', '-', (string) ($request->nama_laporan ?: 'pelaporan'));
+        $periode = (string) $request->tahun;
+        if ($request->filled('bulan')) {
+            $periode .= '-'.$request->bulan;
+        } elseif ($request->filled('tanggal')) {
+            $periode .= '-'.$request->tanggal;
+        }
+
+        $filename = "laporan-{$nama}-{$periode}.xlsx";
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+            $spreadsheet->disconnectWorksheets();
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
     }
 
     private function injectLembaga($response)

@@ -299,8 +299,8 @@ const fetchHistory = async () => {
         // Label status memakai kata yang sama dengan yang dicetak admin
         // (`detaiDaftarTagihan.vue`: "Lunas" / "Belum Lunas"). Kolom
         // `monthly_bills.status` hanya punya dua nilai: 'paid' | 'unpaid'
-        // (lihat struktur.sql), jadi tidak ada status ketiga yang bisa
-        // muncul di satu sisi dan tidak di sisi lain.
+        // (lihat migrasi tabel `monthly_bills`), jadi tidak ada status
+        // ketiga yang bisa muncul di satu sisi dan tidak di sisi lain.
         status: bill.status === 'paid' ? 'Lunas' : 'Belum Lunas',
       }))
       historyStats.value = response.data.stats

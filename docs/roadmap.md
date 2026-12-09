@@ -68,7 +68,7 @@ Tiga karakteristik yang membedakan produk ini dari aplikasi single-tenant biasa:
 | Tutup Buku (bulan 13/00) | ✅ | |
 | Alokasi Laba | ✅ | Default 50/50 |
 | Komisi SPS | ✅ | 10% |
-| Pelaporan (18 jenis laporan + 10 sub-laporan) | ✅ | Preview + ekspor PDF/Excel |
+| Pelaporan (18 jenis laporan + 10 sub-laporan) | ✅ | Preview + cetak PDF + ekspor Excel |
 | Arsip (4 halaman) | ✅ | |
 | Portal pelanggan | ✅ | Tagihan, riwayat, lapor gangguan |
 | Pengaturan SOP | ✅ | Identitas, sistem tagihan, CALK, logo, WA, tanda tangan |
@@ -2188,8 +2188,8 @@ ulang tool-nya**.
 | Format | Endpoint |
 |---|---|
 | CSV | `GET /reports/billing/export-csv`, `GET /reports/installation/export-csv` |
-| PDF | `GET /reports/billing/export-pdf`, `GET /reports/installation/export-pdf` |
-| Excel | `POST /pelaporan/excel` |
+| PDF | `GET /reports/billing/export-pdf`, `GET /reports/installation/export-pdf`, atau cetak dari Preview |
+| Excel | `POST /pelaporan/excel` (sheet Info + Data, dari payload preview yang sama) |
 
 ---
 
@@ -2526,7 +2526,7 @@ Prioritas: **P1** = risiko data/uang, **P2** = risiko operasional, **P3** = debt
 | 1 | **3 implementasi tarif** | Tagihan berbeda antar lokasi | ✅ selesai — `MonthlyBillService::calculateTariff()` kini delegasi ke `BillingService::calculateUsageCharge()` |
 | 2 | **`amount`: trigger (YTD) vs `AmountRecalculator` (per-bulan)** | Saldo bisa write 2× dengan angka berbeda | `AmountRecalculator.php` |
 | 3 | **Tidak ada reversal / koreksi jurnal** | Koreksi tidak berjejak audit | `transactions` |
-| 4 | **Tidak ada unique constraint** di `monthly_bills (customer_id, year, month)` | Tagihan dobel mungkin terjadi | `monthly_bills` |
+| 4 | ~~**Tidak ada unique constraint** di `monthly_bills`~~ | ✅ selesai — functional unique index `monthly_bills_active_period_unique` (customer + periode + segmen; baris soft-delete tidak ikut) | `monthly_bills` |
 | 5 | **`toleransi_tunggakan` = 4 makna dalam 1 kolom** | Salah set → generate tidak jalan / suspend salah | ✅ selesai — tanggal jatuh tempo/generate pindah ke `toleransi_tunggakan`; batas suspend pindah ke `batas_tagihan` (jumlah bulan); ambang piutang dan advance memakai `due_date` |
 | 6 | **Dua implementasi `computeDueDate`** | Salah satu sudah delegasi ke `BillingDueDate` ✅ | — |
 
@@ -2542,20 +2542,20 @@ Prioritas: **P1** = risiko data/uang, **P2** = risiko operasional, **P3** = debt
 | 12 | **`shouldSuspend()` tidak dipakai** | Helper menduplikasi logika controller | `MeterReadingController::store()` — controller memanggil `UnpaidMonths` langsung, bukan `BillingTolerance::shouldSuspend()` |
 | 13 | **Desa pakai API eksternal EMSIFA** | Tidak bisa offline; ketergantungan pihak ketiga | `DesaCreate.vue` |
 | 14 | **Kecamatan hardcoded di dropdown** | Tidak bisa dikelola dari UI | — |
-| 15 | **2 migrasi duplikat** `installation_packages` | `2026_03_26_190302` & `2026_03_26_190403` | `migrations_tenant/` |
-| 16 | **2 migrasi duplikat** `add_id_to_settings_table` | `2026_05_18_015437` & `2026_05_18_020803` | `migrations_tenant/` |
+| 15 | ~~**2 migrasi duplikat** `installation_packages`~~ | ✅ selesai — stub kosong `2026_03_26_190302` dihapus | `migrations_tenant/` |
+| 16 | ~~**2 migrasi duplikat** `add_id_to_settings_table`~~ | ✅ selesai — duplikat `2026_05_18_020803` dihapus | `migrations_tenant/` |
 
 ### P3 — Debt & technical debt
 
 | # | Masalah | Lokasi |
 |---|---|---|
-| 17 | `struktur.sql` nyasar di root backend | `backend/struktur.sql` |
+| 17 | ~~`struktur.sql` nyasar di root backend~~ | ✅ selesai — dump legacy dihapus | `backend/struktur.sql` |
 | 18 | `database/migrations/` sengaja kosong — setiap migrate wajib `--path` | `config/tenancy.php` |
 | 19 | Menu katalog hanya 30 entri; `always` kosong | `config/menu_access.php` |
 | 20 | 51 command Artisan, banyak untuk sekali pakai | `app/Console/Commands/` |
 | 21 | Tidak ada pagination di `monthly_bills` | `billing.service.js` |
 | 22 | Skema CoA level 1–3 di pusat, level 4 di lokasi — FK lintas database tidak mungkin | `AkunLevel1/2/3` vs `Account` |
-| 23 | Komentar CI menyebut "594 test / 2922 assertion" — angka lama (aktual 776 / 3450) | `.github/workflows/ci.yml:58` |
+| 23 | ~~Komentar CI menyebut angka test lama~~ | ✅ selesai — komentar dibuat netral | `.github/workflows/ci.yml` |
 
 ### 17.1 Rencana perbaikan (urutan eksekusi)
 
@@ -2567,17 +2567,36 @@ dan `BillRecalculationService::recalculateForCustomer()` memanggilnya — tidak
 menyalin logikanya lagi. Unit test: `backend/tests/Unit/BillingServiceTest.php`
 (14 test, mencakup batas blok inklusif, harga blok terakhir, dan pembulatan).
 
-**P1-2 — Seragamkan semantik `amount`.**
-Pilih satu definisi (rekomendasi: **YTD sampai akhir bulan**, mengikuti trigger MySQL
-karena itu yang sudah berjalan di produksi dan yang dipakai pelaporan), lalu ubah
-`AmountRecalculator::compute()` agar sama, atau buat `AmountRecalculator` khusus
-YTD dan sisakan versi per-bulan untuk kebutuhan lain dengan nama berbeda.
+**P1-2 — Seragamkan semantik `amount`.** ⚠️ **BELUM SELESAI — butuh keputusan.**
 
-**P1-3 — Unique constraint `monthly_bills`.**
-Tambahkan unique index `(customer_id, billing_period_year, billing_period_month)`
-setelah data duplikat dibersihkan. Hati-hati: `monthly_bills` punya soft delete,
-jadi unik harus menyertakan `deleted_at` (MySQL tidak mendukung unique partial index
-seperti PostgreSQL — perlu workaround).
+Kondisi saat ini benar-benar terbelah:
+
+| Pihak | Semantik | Lokasi |
+|---|---|---|
+| Trigger MySQL, `TransactionObserver`, `GenerateAmountController`, `PelaporanController::recalcBulan`, `GenerateOverdueTransactions` | Kumulatif YTD (1 Jan s.d. akhir bulan) | penulis `amount` |
+| `AmountRecalculator::compute()`, `TransactionTriggers::recomputeAmount()`, import legacy cepat | Mutasi per bulan | penulis `amount` |
+| `PelaporanService::loadAkunTree`, `hitungSurplus`, `getEBudgetingData`, handler laporan | Menjumlahkan baris bulan 01..bulan → butuh per bulan | pembaca |
+| `AmountController::getTotalSaldo`, `accountsWithSaldo` | Mengambil baris terbaru sebagai saldo → butuh YTD | pembaca |
+
+Rekomendasi: pilih **per bulan**, karena (a) mayoritas pembaca laporan menjumlahkan
+baris, (b) import legacy dan recalculator sudah per bulan, dan (c) YTD membuat setiap
+bulan terhitung berulang saat dijumlahkan. Konsekuensinya: ubah lima penulis YTD,
+ubah dua pembaca di `AmountController` agar menjumlahkan bulan 01..bulan, lalu
+recompute `amount` lama (sisakan baris `00`/`13`). Tambahkan test dua bulan
+(Januari + Februari) yang memastikan baris Februari **bukan** kumulatif.
+Jangan mengubah ini tanpa keputusan eksplisit karena menyangkut angka uang.
+
+**P1-3 — Unique constraint `monthly_bills`.** ✅ **SELESAI.**
+
+Implementasi: functional unique index `monthly_bills_active_period_unique`
+pada ekspresi `IF(deleted_at IS NULL, CONCAT(customer_id, ':', billing_period_year, ':', billing_period_month, ':', meter_segment), NULL)`.
+
+- Satu pelanggan hanya boleh punya satu tagihan aktif per periode **per segmen meter**.
+- Segmen `lama` + `baru` tetap boleh berdampingan saat reset meter.
+- Baris soft-delete menghasilkan kunci `NULL`, jadi tidak menghalangi tagihan pengganti.
+- Migrasi memeriksa duplikat lebih dulu dan berhenti dengan pesan yang menyebutkan
+  pelanggan/periode/segmen mana yang harus dibersihkan — tidak menghapus data keuangan diam-diam.
+- Diuji di `tests/Feature/BillingPaymentPeriodTest.php`.
 
 **P1-4 — Pisahkan makna `toleransi_tunggakan`.** ✅ **SELESAI.**
 
@@ -2687,6 +2706,3 @@ fitur hak akses per jabatan benar-benar berguna untuk pasar non-teknis.
 | `README.md` | Setup, git workflow, akun demo, test |
 | `docs/database.md` | Skema database |
 | `docs/api_backend.md` | Referensi endpoint |
-| `docs/perbedaan-apk-lama-baru.md` | Perbandingan dengan aplikasi lama `siap_mapan` |
-| `backend/API_DOCUMENTATION.md` | Dokumentasi API backend (lama) |
-| `BACKEND_NOTES.md` | Catatan integrasi frontend ↔ backend |
